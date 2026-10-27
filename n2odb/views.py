@@ -333,6 +333,18 @@ def get_data(request):
         for exp in experiment_data:
             exp['TreatmentIDs'] = treatment_map[exp['ExperimentID']]
 
+        _log_user_action(
+            request,
+            'EXPLORE',
+            payload={
+                'instruments': selected_ins, 'management': selected_mgmt,
+                'environment': selected_env, 'fertilizer': selected_fert,
+                'crops': selected_crops, 'soil': selected_soil,
+                'continent': selected_cont, 'country': selected_country,
+            },
+            count=sum(len(v) for v in treatment_map.values()),
+        )
+
         # 5. RETURN VALID JSON
         # Only json_experiments is consumed by the front-end (submitFilter);
         # the map is redrawn from it. Site/pub/treatment blobs were dead weight.
