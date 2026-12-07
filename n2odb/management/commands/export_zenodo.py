@@ -5,18 +5,17 @@ Reads whichever database Django is configured for (DATABASE_URL), so run it wher
 most complete copy lives (normally the local dev container) and nothing is written to
 the database. Output:
 
-    <out>/grand-db-v<version>/          the archive's contents (also zipped):
+    <out>/grand-db-v<version>/          the archive's files, uploaded to Zenodo one by one:
         README.md                       what the snapshot is, counts, how to cite, files
         LICENSE.txt                     CC BY 4.0 notice
         CITATION.cff                    citation metadata for the dataset
         MODELED_VALUES.md               which values are SoilGrids / NASA POWER estimates
         grand_flat.csv                  every flux row joined to its context (same
                                         columns as the Explorer's data-cart download)
-        tables/<Table>.csv              the relational tables, one CSV each
+        <Table>.csv                     the relational tables, one CSV each
         DATA_DICTIONARY.csv             every column of every file: description, type, unit, key
         summary.json                    counts, integrity checks, export provenance
         SHA256SUMS.txt                  checksums of all of the above
-    <out>/grand-db-v<version>.zip
     <out>/zenodo_metadata.json          deposit metadata, read by `manage.py zenodo_draft`
 
     manage.py export_zenodo --release 1.0.0
@@ -35,7 +34,6 @@ import os
 import re
 import shutil
 import subprocess
-import zipfile
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -214,14 +212,11 @@ class Command(BaseCommand):
         out_root = os.path.abspath(os.path.expanduser(opts['out']))
         name = f'grand-db-v{version}'
         pkg = os.path.join(out_root, name)
-        zip_path = pkg + '.zip'
-        if os.path.exists(pkg) or os.path.exists(zip_path):
+        if os.path.exists(pkg):
             if not opts['force']:
                 raise CommandError(f'{pkg} already exists; pass --force to replace it.')
-            shutil.rmtree(pkg, ignore_errors=True)
-            if os.path.exists(zip_path):
-                os.remove(zip_path)
-        os.makedirs(os.path.join(pkg, 'tables'))
+            shutil.rmtree(pkg)
+        os.makedirs(pkg)
 
         self.stdout.write(f'Reading database "{self.db}" '
                           f'({connections[self.db].settings_dict.get("NAME")}) ...')
@@ -260,13 +255,12 @@ class Command(BaseCommand):
 
         self._write_text_files(pkg, version, snap_date, counts, table_rows, flat_rows)
         self._write_checksums(pkg)
-        self._zip(pkg, zip_path)
         with open(os.path.join(out_root, 'zenodo_metadata.json'), 'w', encoding='utf-8') as f:
             json.dump(self._zenodo_metadata(version, snap_date, counts), f, indent=2,
                       ensure_ascii=False)
             f.write('\n')
 
-        self._report(out_root, zip_path, counts, table_rows, checks)
+        self._report(out_root, pkg, counts, table_rows, checks)
 
     # ------------------------------------------------------------------ data files
     def _write_table(self, model, pkg):
@@ -274,7 +268,7 @@ class Command(BaseCommand):
         qs = (model.objects.using(self.db).order_by('pk')
               .values_list(*[f.attname for f in fields]))
         n = 0
-        path = os.path.join(pkg, 'tables', f'{model._meta.db_table}.csv')
+        path = os.path.join(pkg, f'{model._meta.db_table}.csv')
         with open(path, 'w', newline='', encoding='utf-8') as f:
             w = csv.writer(f)
             w.writerow([_column_name(fl) for fl in fields])
@@ -315,7 +309,7 @@ class Command(BaseCommand):
                 desc = (TILLAGE_DESCRIPTIONS[table] if col == 'Tillage'
                         else flat_desc.get(header) or TABLE_DESCRIPTIONS.get(col, ''))
                 rows.append({
-                    'file': f'tables/{table}.csv',
+                    'file': f'{table}.csv',
                     'column': col,
                     'description': desc,
                     'type': f.get_internal_type(),
@@ -402,7 +396,7 @@ class Command(BaseCommand):
     def _write_text_files(self, pkg, version, snap_date, counts, table_rows, flat_rows):
         c = counts
         tables_md = '\n'.join(
-            f'| `tables/{t}.csv` | {n:,} |' for t, n in table_rows.items() if n)
+            f'| `{t}.csv` | {n:,} |' for t, n in table_rows.items() if n)
         skipped = [t for t, n in table_rows.items() if not n]
         skipped_md = (f'\nEmpty tables, not included: {", ".join(skipped)}.\n'
                       if skipped else '')
@@ -447,7 +441,7 @@ The platform software is archived separately: https://doi.org/{SOFTWARE_DOI}
 | File | Contents |
 |---|---|
 | `grand_flat.csv` | One row per treatment and date ({flat_rows:,} rows), joined to treatment, experiment, site and publication. Same columns as a GRAND Explorer download; documented in `COLUMNS_AND_NOTES.txt`. |
-| `tables/*.csv` | The relational database, one CSV per table, keyed by the `*ID` columns. |
+| `{"`, `".join(f"{t}.csv" for t, n in table_rows.items() if n)}` | The relational database, one CSV per table, keyed by the `*ID` columns. |
 | `DATA_DICTIONARY.csv` | Every column of every CSV: description, type, nullability, unit, foreign key, and the matching `grand_flat.csv` column. |
 | `MODELED_VALUES.md` | Sites and treatments whose soil or climate covariates are SoilGrids v2.0 or NASA POWER estimates rather than reported values. |
 | `COLUMNS_AND_NOTES.txt` | Column definitions and modelling notes (treatment means, zero vs. blank, calculated soil moisture, SOM vs. SOC). |
@@ -546,14 +540,6 @@ Corrections and new data: the Contact and Contribute pages at {SITE_URL}.
         with open(os.path.join(pkg, 'SHA256SUMS.txt'), 'w', encoding='utf-8') as f:
             f.write('\n'.join(sorted(lines, key=lambda l: l.split('  ', 1)[1])) + '\n')
 
-    def _zip(self, pkg, zip_path):
-        base = os.path.basename(pkg)
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            for root, _, files in os.walk(pkg):
-                for fn in sorted(files):
-                    p = os.path.join(root, fn)
-                    z.write(p, os.path.join(base, os.path.relpath(p, pkg)))
-
     def _zenodo_metadata(self, version, snap_date, counts):
         c = counts
         description = (
@@ -597,9 +583,11 @@ Corrections and new data: the Contact and Contribute pages at {SITE_URL}.
         }}
 
     # ------------------------------------------------------------------ report
-    def _report(self, out_root, zip_path, counts, table_rows, checks):
+    def _report(self, out_root, pkg, counts, table_rows, checks):
         w = self.stdout.write
-        w(self.style.SUCCESS(f'\nWrote {zip_path} ({os.path.getsize(zip_path) / 1e6:.1f} MB)'))
+        files = os.listdir(pkg)
+        size = sum(os.path.getsize(os.path.join(pkg, f)) for f in files)
+        w(self.style.SUCCESS(f'\nWrote {len(files)} files to {pkg} ({size / 1e6:.1f} MB)'))
         w(f'Zenodo metadata: {os.path.join(out_root, "zenodo_metadata.json")}\n')
         w('Counts (rows with a flux value):')
         for k, v in counts.items():

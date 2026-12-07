@@ -92,9 +92,12 @@ class Command(BaseCommand):
         version = opts['release'].lstrip('v')
         out = os.path.abspath(os.path.expanduser(opts['export_dir']))
         pkg = os.path.join(out, f'grand-db-v{version}')
-        zip_path = pkg + '.zip'
         meta_path = os.path.join(out, 'zenodo_metadata.json')
-        files = [zip_path, os.path.join(pkg, 'README.md'), os.path.join(pkg, 'grand_flat.csv')]
+        # Every file goes up on its own so Zenodo lists and previews each one; README first.
+        if not os.path.isdir(pkg):
+            raise CommandError(f'Missing {pkg}: run export_zenodo --release {version} first.')
+        files = [os.path.join(pkg, n)
+                 for n in sorted(os.listdir(pkg), key=lambda n: (n != 'README.md', n))]
         for p in files + [meta_path]:
             if not os.path.isfile(p):
                 raise CommandError(f'Missing {p}: run export_zenodo --release {version} first.')

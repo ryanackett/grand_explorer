@@ -83,15 +83,15 @@ against MariaDB, plus `check --deploy` and a migration drift check.
 `export_zenodo` writes a versioned, citable snapshot of whichever database `DATABASE_URL`
 points at, without changing it: the model-ready flat CSV, every scientific table as CSV, a
 data dictionary, the modelled-values manifest, a README, CC BY 4.0 licence, `CITATION.cff`,
-integrity checks and checksums, all zipped, plus `zenodo_metadata.json`. Accounts, logs,
+integrity checks and checksums, as one flat folder, plus `zenodo_metadata.json`. Accounts, logs,
 upload staging tables, publication abstracts and contributor handles are left out.
 
 ```bash
 python manage.py export_zenodo --release 1.0.0 --out zenodo_export
 ```
 
-Read the counts and integrity checks it prints. Then `zenodo_draft` uploads the zip,
-`README.md` and `grand_flat.csv` as an **unpublished draft** and prints the DOI Zenodo
+Read the counts and integrity checks it prints. Then `zenodo_draft` uploads every file in
+that folder, one by one, as an **unpublished draft** and prints the DOI Zenodo
 reserved for it; review the draft on zenodo.org and press Publish there. Rehearse on
 sandbox.zenodo.org first (it takes its own token). The token needs the `deposit:write` scope.
 

@@ -4,7 +4,6 @@ import io
 import json
 import os
 import tempfile
-import zipfile
 from datetime import date
 from unittest import mock
 
@@ -51,15 +50,16 @@ class ExportZenodoTests(TestCase):
 
     def test_package_contents(self):
         self.export()
-        names = set(zipfile.ZipFile(self.pkg + '.zip').namelist())
+        names = set(os.listdir(self.pkg))
         for fn in ('README.md', 'LICENSE.txt', 'CITATION.cff', 'MODELED_VALUES.md',
                    'COLUMNS_AND_NOTES.txt', 'grand_flat.csv', 'DATA_DICTIONARY.csv',
-                   'summary.json', 'SHA256SUMS.txt', 'tables/Publication.csv',
-                   'tables/RawMeasurementTreatment.csv'):
-            self.assertIn(f'grand-db-v1.0.0/{fn}', names)
+                   'summary.json', 'SHA256SUMS.txt', 'Publication.csv',
+                   'RawMeasurementTreatment.csv'):
+            self.assertIn(fn, names)
         # Replication and RawMeasurement are vestigial and never exported.
-        self.assertNotIn('grand-db-v1.0.0/tables/RawMeasurement.csv', names)
-        self.assertNotIn('grand-db-v1.0.0/tables/Replication.csv', names)
+        self.assertNotIn('RawMeasurement.csv', names)
+        self.assertNotIn('Replication.csv', names)
+        self.assertFalse(os.path.exists(self.pkg + '.zip'))
 
     def test_flat_csv_matches_cart_columns(self):
         self.export()
@@ -72,11 +72,11 @@ class ExportZenodoTests(TestCase):
 
     def test_withheld_fields_are_not_exported(self):
         self.export()
-        pubs = _read_csv(os.path.join(self.pkg, 'tables', 'Publication.csv'))
+        pubs = _read_csv(os.path.join(self.pkg, 'Publication.csv'))
         self.assertNotIn('Abstract', pubs[0])
         self.assertNotIn('Contributor', pubs[0])
-        with zipfile.ZipFile(self.pkg + '.zip') as z:
-            blob = b''.join(z.read(n) for n in z.namelist())
+        blob = b''.join(open(os.path.join(self.pkg, n), 'rb').read()
+                        for n in os.listdir(self.pkg))
         self.assertNotIn(b'Copyrighted abstract', blob)
         self.assertNotIn(b'8d6f0a3e-1f2b-4c5d-9e8f-0a1b2c3d4e5f', blob)
 
@@ -105,11 +105,11 @@ class ExportZenodoTests(TestCase):
     def test_dictionary_links_table_columns_to_flat_columns(self):
         self.export()
         d = _read_csv(os.path.join(self.pkg, 'DATA_DICTIONARY.csv'))
-        flux = next(r for r in d if r['file'] == 'tables/RawMeasurementTreatment.csv'
+        flux = next(r for r in d if r['file'] == 'RawMeasurementTreatment.csv'
                     and r['column'] == 'N2OFlux')
         self.assertEqual(flux['flat_csv_column'], 'N2O Flux (g N/ha/d)')
         self.assertEqual(flux['unit'], 'g N/ha/d')
-        fk = next(r for r in d if r['file'] == 'tables/Experiment.csv' and r['column'] == 'SiteID')
+        fk = next(r for r in d if r['file'] == 'Experiment.csv' and r['column'] == 'SiteID')
         self.assertEqual(fk['references'], 'Site.SiteID')
         self.assertEqual([r['column'] for r in d if not r['description']], [])
         self.assertIn('grams N per hectare', flux['description'])
@@ -174,7 +174,9 @@ class ZenodoDraftTests(TestCase):
         out = self.run_draft(handler, sandbox=True)
         self.assertEqual(calls[0], ('POST', f'{api}/deposit/depositions'))
         uploaded = [u.rsplit('/', 1)[1] for m, u in calls if '/files/' in u]
-        self.assertEqual(uploaded, ['grand-db-v1.0.0.zip', 'README.md', 'grand_flat.csv'])
+        self.assertEqual(uploaded[0], 'README.md')
+        self.assertEqual(sorted(uploaded),
+                         sorted(os.listdir(os.path.join(self.out, 'grand-db-v1.0.0'))))
         self.assertFalse(any('publish' in u for _, u in calls))
         self.assertIn('NOT published', out)
         self.assertIn('10.5072/zenodo.42', out)
