@@ -28,6 +28,8 @@ additional peer-reviewed publications. Every record keeps its original source ci
 included with each download.
 
 The database contents are **not** part of this repository, which contains only the platform code.
+Versioned snapshots of the database are archived on Zenodo (see
+[Archiving a database snapshot on Zenodo](#archiving-a-database-snapshot-on-zenodo)).
 
 ## Tech stack
 
@@ -75,6 +77,33 @@ python manage.py test n2odb
 Django creates a separate test database, so the MySQL user needs privileges to create
 databases. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same suite
 against MariaDB, plus `check --deploy` and a migration drift check.
+
+### Archiving a database snapshot on Zenodo
+
+`export_zenodo` writes a versioned, citable snapshot of whichever database `DATABASE_URL`
+points at, without changing it: the model-ready flat CSV, every scientific table as CSV, a
+data dictionary, the modelled-values manifest, a README, CC BY 4.0 licence, `CITATION.cff`,
+integrity checks and checksums, all zipped, plus `zenodo_metadata.json`. Accounts, logs,
+upload staging tables, publication abstracts and contributor handles are left out.
+
+```bash
+python manage.py export_zenodo --release 1.0.0 --out zenodo_export
+```
+
+Read the counts and integrity checks it prints. Then `zenodo_draft` uploads the zip,
+`README.md` and `grand_flat.csv` as an **unpublished draft** and prints the DOI Zenodo
+reserved for it; review the draft on zenodo.org and press Publish there. Rehearse on
+sandbox.zenodo.org first (it takes its own token). The token needs the `deposit:write` scope.
+
+```bash
+ZENODO_TOKEN=... python manage.py zenodo_draft zenodo_export --release 1.0.0 --sandbox
+ZENODO_TOKEN=... python manage.py zenodo_draft zenodo_export --release 1.0.0
+```
+
+To have the archive's own README and `CITATION.cff` cite that reserved DOI, re-export with
+`--doi <reserved DOI> --force` and re-upload into the same draft with `--draft <id>` (both
+printed by the first run). For later snapshots, pass `--new-version-of <record id>` so every
+version shares one concept DOI.
 
 ## Configuration
 

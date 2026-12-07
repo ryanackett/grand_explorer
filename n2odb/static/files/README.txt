@@ -3,7 +3,7 @@
 ================================================================================
 
 SOURCE:    GRAND Explorer — Global Repository for Agricultural N2O Data
-           (public site URL: TBD — pre-launch)
+           https://grandexplorer.org
 
 THIS ARCHIVE CONTAINS:
   * README.txt             — this file
