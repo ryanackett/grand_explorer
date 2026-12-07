@@ -13,7 +13,7 @@ the database. Output:
         grand_flat.csv                  every flux row joined to its context (same
                                         columns as the Explorer's data-cart download)
         tables/<Table>.csv              the relational tables, one CSV each
-        DATA_DICTIONARY.csv             every column of every file: type, unit, key
+        DATA_DICTIONARY.csv             every column of every file: description, type, unit, key
         summary.json                    counts, integrity checks, export provenance
         SHA256SUMS.txt                  checksums of all of the above
     <out>/grand-db-v<version>.zip
@@ -32,6 +32,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -68,6 +69,52 @@ KEYWORDS = ['nitrous oxide', 'N2O', 'soil greenhouse gas fluxes', 'agriculture',
             'nitrogen fertilizer', 'database', 'data synthesis', 'GRACEnet']
 
 
+# Automated hot-moment detectors that nothing recomputes any more. HMMAD and HMMCD
+# (services/hot_moments.py) and HMTruth (hand labels) are kept.
+VESTIGIAL_COLUMNS = {('RawMeasurementTreatment', c) for c in (
+    'MCDscores', 'MADscores', 'HMKNN', 'KNNscores', 'HMIQR', 'HMLOF', 'LOFscores',
+    'HMABOD', 'ABODscores', 'HMIForest', 'IForestscores', 'HMARIMA', 'ARIMAscores',
+    'HM75Percentile', 'HMHBOS', 'HBOSscores')}
+
+# Table columns with no grand_flat.csv counterpart; the rest take the data-cart README's text.
+TABLE_DESCRIPTIONS = {
+    'PubID': 'Publication ID',
+    'SiteID': 'Site ID',
+    'ExperimentID': 'Experiment ID',
+    'TreatmentID': 'Treatment ID',
+    'Gracenet': 'True if the site comes from USDA-ARS GRACEnet',
+    'CoverCrop': 'Cover crop(s) in the treatment, if any',
+    'Harvest': '1 on a harvest date, else blank',
+    'IrrigationApplied': 'Irrigation applied on this date (mm)',
+    'DOY': 'Day of year of Date',
+    'FluxStandardError': 'Standard error of the N2O flux, where the source reports it (g N/ha/d)',
+    'FluxConfidenceInt': 'Confidence interval of the N2O flux, where the source reports it (g N/ha/d)',
+    'HMTruth': 'Hot moment, labelled by hand (True/False; blank if not labelled)',
+    'HMMAD': 'Hot moment flagged automatically by median absolute deviation, per treatment',
+    'HMMCD': 'Hot moment flagged automatically by minimum covariance determinant, per treatment',
+}
+TILLAGE_DESCRIPTIONS = {
+    'Treatment': 'Tillage implement or practice used in the treatment',
+    'RawMeasurementTreatment': '1 on a tillage date, else blank',
+}
+
+
+def _flat_descriptions(cart_readme):
+    """{flat-CSV header: description} from section 3 of the data-cart README."""
+    section = cart_readme[cart_readme.index('3. COLUMNS'):cart_readme.index('4. MEASURED')]
+    out, last = {}, None
+    for line in section.splitlines():
+        if line.startswith('  ') and not line.startswith('  --') and line.strip():
+            if line.startswith(' ' * 20) and last:  # continuation of the previous entry
+                out[last] += ' ' + line.strip()
+                continue
+            parts = re.split(r'\s{2,}', line.strip(), maxsplit=1)
+            if len(parts) == 2:
+                last = parts[0]
+                out[last] = parts[1]
+    return out
+
+
 def _column_name(field):
     return field.db_column or field.column
 
@@ -75,7 +122,7 @@ def _column_name(field):
 def _export_fields(model):
     """Concrete columns of a model, in declaration order, minus withheld ones."""
     return [f for f in model._meta.concrete_fields
-            if (model._meta.db_table, _column_name(f)) not in WITHHELD_FIELDS]
+            if (model._meta.db_table, _column_name(f)) not in WITHHELD_FIELDS.keys() | VESTIGIAL_COLUMNS]
 
 
 def _cell(value):
@@ -245,6 +292,9 @@ class Command(BaseCommand):
         return n
 
     def _write_dictionary(self, pkg):
+        files_dir = os.path.join(settings.BASE_DIR, 'n2odb', 'static', 'files')
+        with open(os.path.join(files_dir, 'README.txt'), encoding='utf-8') as f:
+            flat_desc = _flat_descriptions(f.read())
         rows = []
         for model in TABLES:
             for f in _export_fields(model):
@@ -254,9 +304,13 @@ class Command(BaseCommand):
                 if isinstance(f, models.ForeignKey):
                     target = f.related_model
                     ref = f'{target._meta.db_table}.{_column_name(target._meta.pk)}'
+                table = model._meta.db_table
+                desc = (TILLAGE_DESCRIPTIONS[table] if col == 'Tillage'
+                        else flat_desc.get(header) or TABLE_DESCRIPTIONS.get(col, ''))
                 rows.append({
-                    'file': f'tables/{model._meta.db_table}.csv',
+                    'file': f'tables/{table}.csv',
                     'column': col,
+                    'description': desc,
                     'type': f.get_internal_type(),
                     'max_length': f.max_length or '',
                     'nullable': f.null,
@@ -266,7 +320,8 @@ class Command(BaseCommand):
                     'flat_csv_column': header,
                 })
         for header, lookup in FLAT_COLUMNS.items():
-            rows.append({'file': 'grand_flat.csv', 'column': header, 'type': '',
+            rows.append({'file': 'grand_flat.csv', 'column': header,
+                         'description': flat_desc.get(header, ''), 'type': '',
                          'max_length': '', 'nullable': '', 'primary_key': '',
                          'references': lookup.replace('__', '.'), 'unit': _unit(header),
                          'flat_csv_column': header})
@@ -386,7 +441,7 @@ The platform software is archived separately: https://doi.org/{SOFTWARE_DOI}
 |---|---|
 | `grand_flat.csv` | One row per treatment and date ({flat_rows:,} rows), joined to treatment, experiment, site and publication. Same columns as a GRAND Explorer download; documented in `COLUMNS_AND_NOTES.txt`. |
 | `tables/*.csv` | The relational database, one CSV per table, keyed by the `*ID` columns. |
-| `DATA_DICTIONARY.csv` | Every column of every CSV: type, nullability, unit, foreign key, and the matching `grand_flat.csv` column. |
+| `DATA_DICTIONARY.csv` | Every column of every CSV: description, type, nullability, unit, foreign key, and the matching `grand_flat.csv` column. |
 | `MODELED_VALUES.md` | Sites and treatments whose soil or climate covariates are SoilGrids v2.0 or NASA POWER estimates rather than reported values. |
 | `COLUMNS_AND_NOTES.txt` | Column definitions and modelling notes (treatment means, zero vs. blank, calculated soil moisture, SOM vs. SOC). |
 | `summary.json` | Counts, integrity checks, and export provenance (platform code commit). |

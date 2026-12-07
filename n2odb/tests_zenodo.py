@@ -111,6 +111,11 @@ class ExportZenodoTests(TestCase):
         self.assertEqual(flux['unit'], 'g N/ha/d')
         fk = next(r for r in d if r['file'] == 'tables/Experiment.csv' and r['column'] == 'SiteID')
         self.assertEqual(fk['references'], 'Site.SiteID')
+        self.assertEqual([r['column'] for r in d if not r['description']], [])
+        self.assertIn('grams N per hectare', flux['description'])
+        cols = {r['column'] for r in d}
+        self.assertTrue({'HMTruth', 'HMMAD', 'HMMCD'} <= cols)
+        self.assertFalse({'HMKNN', 'MADscores', 'HBOSscores'} & cols)
 
     def test_zenodo_metadata(self):
         self.export()
