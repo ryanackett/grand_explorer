@@ -93,6 +93,11 @@ TABLE_DESCRIPTIONS = {
     'HMMAD': 'Hot moment flagged automatically by median absolute deviation, per treatment',
     'HMMCD': 'Hot moment flagged automatically by minimum covariance determinant, per treatment',
 }
+# Units the column header doesn't carry (keyed by table column or flat-CSV header).
+UNITS = {
+    'IrrigationApplied': 'mm', 'FluxStandardError': 'g N/ha/d', 'FluxConfidenceInt': 'g N/ha/d',
+    'VWC Calculated (from WFPS + BD)': 'm3/m3', 'WFPS Calculated (from VWC + BD)': 'fraction',
+}
 TILLAGE_DESCRIPTIONS = {
     'Treatment': 'Tillage implement or practice used in the treatment',
     'RawMeasurementTreatment': '1 on a tillage date, else blank',
@@ -170,6 +175,8 @@ def _flat_header_for(model, column):
 
 
 def _unit(header):
+    if header in UNITS:
+        return UNITS[header]
     if '(' in header and header.endswith(')'):
         return header[header.rindex('(') + 1:-1]
     return ''
@@ -316,7 +323,7 @@ class Command(BaseCommand):
                     'nullable': f.null,
                     'primary_key': f.primary_key,
                     'references': ref,
-                    'unit': _unit(header),
+                    'unit': UNITS.get(col) or _unit(header),
                     'flat_csv_column': header,
                 })
         for header, lookup in FLAT_COLUMNS.items():
