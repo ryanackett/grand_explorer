@@ -57,8 +57,9 @@ class ExportZenodoTests(TestCase):
                    'summary.json', 'SHA256SUMS.txt', 'tables/Publication.csv',
                    'tables/RawMeasurementTreatment.csv'):
             self.assertIn(f'grand-db-v1.0.0/{fn}', names)
-        # RawMeasurement is vestigial and never exported.
+        # Replication and RawMeasurement are vestigial and never exported.
         self.assertNotIn('grand-db-v1.0.0/tables/RawMeasurement.csv', names)
+        self.assertNotIn('grand-db-v1.0.0/tables/Replication.csv', names)
 
     def test_flat_csv_matches_cart_columns(self):
         self.export()

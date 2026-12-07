@@ -41,13 +41,13 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, models, transaction
 
 from n2odb.models import (
-    Experiment, Publication, RawMeasurementTreatment, Replication, Site, Treatment,
+    Experiment, Publication, RawMeasurementTreatment, Site, Treatment,
 )
 from n2odb.services.export import FLAT_COLUMNS
 
 # Parent tables first, so a reader loading them in order never meets a dangling key.
-# RawMeasurement (replicate-level daily rows) is vestigial and left out.
-TABLES = [Publication, Site, Experiment, Treatment, Replication, RawMeasurementTreatment]
+# Replication and RawMeasurement (replicate level) are vestigial and left out.
+TABLES = [Publication, Site, Experiment, Treatment, RawMeasurementTreatment]
 
 # Fields kept out of the public archive, with the reason printed in the README.
 WITHHELD_FIELDS = {
@@ -314,8 +314,6 @@ class Command(BaseCommand):
                 len(ids(Treatment.objects.using(db), 'ExperimentID') - exp_ids),
             'experiments_with_missing_site': len(ids(exps, 'SiteID') - site_ids),
             'experiments_with_missing_publication': len(ids(exps, 'PubID') - pub_ids),
-            'replications_with_missing_treatment':
-                len(ids(Replication.objects.using(db), 'TreatmentID') - trt_ids),
             # Worth a look, but not necessarily wrong.
             'treatments_without_flux': len(trt_ids - ids(rmt.filter(n2oflux__isnull=False),
                                                            'treatmentid')),
@@ -399,7 +397,7 @@ The platform software is archived separately: https://doi.org/{SOFTWARE_DOI}
 {tables_md}
 {skipped_md}
 Hierarchy: `Publication` and `Site` → `Experiment` → `Treatment` → `RawMeasurementTreatment`
-(treatment-mean daily rows). `Replication` holds plot-level soil properties.
+(treatment-mean daily rows).
 
 ## Conventions
 
@@ -549,8 +547,7 @@ Corrections and new data: the Contact and Contribute pages at {SITE_URL}.
             w(f'  {k:<26} {v:,}')
         w('Integrity checks:')
         hard = [k for k in checks if k.endswith(('missing_treatment', 'missing_experiment',
-                                                  'missing_site', 'missing_publication',
-                                                  'missing_replication'))]
+                                                  'missing_site', 'missing_publication'))]
         for k, v in checks.items():
             line = f'  {k:<42} {v:,}'
             w(self.style.ERROR(line) if (k in hard and v) else
