@@ -43,8 +43,8 @@ Columns appear in the CSV in the order listed below. Missing values are blank.
 -- PUBLICATION --
   Publication Title            Title of the source publication
   Publication Year             Year of publication
-  DOI                          Link to the source (from the publication's Link
-                               field; usually a DOI, not guaranteed to be one)
+  DOI                          Link to the source, usually its Digital Object
+                               Identifier (DOI)
   Lead Author                  Lead author of the source publication
   Citation                     Full citation string for the source
 
@@ -59,21 +59,22 @@ Columns appear in the CSV in the order listed below. Missing values are blank.
   Date                         Measurement date (ISO 8601: YYYY-MM-DD)
 
 -- FLUX & NITROGEN --
-  N2O Flux (g N/ha/d)          Daily N2O emission rate (grams N per hectare per day)
-  Nitrogen Applied (kg N/ha)   N application rate on this date
-  Nitrogen Form                Form of N applied (e.g. urea, UAN, manure)
+  N2O Flux (g N/ha/d)          Daily nitrous oxide (N2O) emission rate (grams N
+                               per hectare per day)
+  Nitrogen Applied (kg N/ha)   Nitrogen (N) application rate on this date
+  Nitrogen Form                Form of N applied (e.g. urea, urea ammonium
+                               nitrate (UAN), manure)
   Nitrogen Type                Class of N applied (e.g. synthetic, organic)
-  Soil NH4 (mg/kg)             Soil ammonium
-  Soil NO3 (mg/kg)             Soil nitrate
+  Soil NH4 (mg/kg)             Soil ammonium (NH4+)
+  Soil NO3 (mg/kg)             Soil nitrate (NO3-)
 
 -- MICROMETEOROLOGY / SOIL STATE --
-  VWC (m3/m3)                  Volumetric water content, as a fraction (0-1)
-  WFPS (fraction)              Water-filled pore space, as a fraction (0-1;
-                               can slightly exceed 1 where bulk density is off)
-  VWC Calculated (from WFPS + BD)   VWC derived by GRAND from the row's WFPS and
-                               the treatment's bulk density (see section 5)
-  WFPS Calculated (from VWC + BD)   WFPS derived by GRAND from the row's VWC and
-                               the treatment's bulk density (see section 5)
+  VWC (m3/m3)                  Volumetric water content (VWC)
+  WFPS (fraction)              Water-filled pore space (WFPS)
+  VWC Calculated (from WFPS + BD)   VWC calculated by GRAND from the row's WFPS
+                               and the treatment's bulk density (BD); see section 5
+  WFPS Calculated (from VWC + BD)   WFPS calculated by GRAND from the row's VWC
+                               and the treatment's bulk density (BD); see section 5
   Soil Temp (°C)               Soil temperature
   Mean Daily Air Temp (°C)     Mean daily air temperature
   Max Daily Air Temp (°C)      Maximum daily air temperature
@@ -90,12 +91,12 @@ Columns appear in the CSV in the order listed below. Missing values are blank.
                                Automatic Chamber / Eddy Covariance)
 
 -- SOIL PHYSICAL / CHEMICAL (treatment level) --
-  Sand Content (%)             Topsoil sand fraction
-  Silt Content (%)             Topsoil silt fraction
-  Clay Content (%)             Topsoil clay fraction
-  pH                           Soil pH (method varies; typically H2O or CaCl2)
+  Sand Content (%)             Topsoil sand content
+  Silt Content (%)             Topsoil silt content
+  Clay Content (%)             Topsoil clay content
+  pH                           Soil pH
   Bulk Density (g/cm3)         Soil bulk density
-  Soil Organic Carbon (%)      Soil organic carbon (see note in section 5)
+  Soil Organic Carbon (%)      Soil organic carbon; see section 5
 
 -- SITE --
   Site Name                    Name of the experimental site
@@ -103,8 +104,8 @@ Columns appear in the CSV in the order listed below. Missing values are blank.
   Site Longitude               Decimal degrees
   Country                      Country of the site (derived from coordinates)
   Continent                    Continent of the site (derived from coordinates)
-  Mean Annual Precipitation (mm)   Site MAP
-  Mean Annual Temperature (°C)     Site MAT
+  Mean Annual Precipitation (mm)   Mean annual precipitation (MAP) at the site
+  Mean Annual Temperature (°C)     Mean annual temperature (MAT) at the site
 
 --------------------------------------------------------------------------------
 4. MEASURED vs MODELED DATA  (IMPORTANT)

@@ -80,16 +80,18 @@ TABLE_DESCRIPTIONS = {
     'SiteID': 'Site ID',
     'ExperimentID': 'Experiment ID',
     'TreatmentID': 'Treatment ID',
-    'Gracenet': 'True if the site comes from USDA-ARS GRACEnet',
+    'Gracenet': ('True if the site comes from GRACEnet (Greenhouse gas Reduction through '
+                 'Agricultural Carbon Enhancement network, USDA Agricultural Research Service)'),
     'CoverCrop': 'Cover crop(s) in the treatment, if any',
     'Harvest': '1 on a harvest date, else blank',
     'IrrigationApplied': 'Irrigation applied on this date (mm)',
-    'DOY': 'Day of year of Date',
-    'FluxStandardError': 'Standard error of the N2O flux, where the source reports it (g N/ha/d)',
-    'FluxConfidenceInt': 'Confidence interval of the N2O flux, where the source reports it (g N/ha/d)',
-    'HMTruth': 'Hot moment, labelled by hand (True/False; blank if not labelled)',
-    'HMMAD': 'Hot moment flagged automatically by median absolute deviation, per treatment',
-    'HMMCD': 'Hot moment flagged automatically by minimum covariance determinant, per treatment',
+    'DOY': 'Day of year (DOY) of Date',
+    'FluxStandardError': 'Standard error (SE) of the N2O flux, where the source reports it',
+    'FluxConfidenceInt': 'Confidence interval (CI) of the N2O flux, where the source reports it',
+    'HMTruth': 'Hot moment (HM): an episode of unusually high flux, labelled by hand',
+    'HMMAD': 'Hot moment flagged automatically by median absolute deviation (MAD), per treatment',
+    'HMMCD': ('Hot moment flagged automatically by minimum covariance determinant (MCD), '
+              'per treatment'),
 }
 # Units the column header doesn't carry (keyed by table column or flat-CSV header).
 UNITS = {
@@ -115,7 +117,7 @@ def _flat_descriptions(cart_readme):
             if len(parts) == 2:
                 last = parts[0]
                 out[last] = parts[1]
-    return out
+    return {k: re.sub(r'[;,]? see (note in )?section \d+', '', v) for k, v in out.items()}
 
 
 def _column_name(field):
