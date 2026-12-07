@@ -85,7 +85,7 @@ class Command(BaseCommand):
                                  'draft (e.g. after re-exporting with its reserved --doi).')
 
     def handle(self, *args, **opts):
-        token = os.environ.get('ZENODO_TOKEN')
+        token = os.environ.get('ZENODO_TOKEN', '').strip()
         if not token:
             raise CommandError('Set ZENODO_TOKEN to a Zenodo personal access token '
                                '(scope deposit:write).')
