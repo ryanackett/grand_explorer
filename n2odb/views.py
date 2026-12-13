@@ -132,6 +132,39 @@ def query_filters(request):
     return render(request, 'query-filters.html', {
     })
 
+# Treatment-level options listed above the N types in the Explorer's Fertilizer Type filter.
+FERT_STATUS_FILTERS = {
+    'Any fertilizer': lambda: Q(NFertilized=True),
+    'Unfertilized': lambda: Q(NFertilized=False),
+}
+CONTROL_FILTERS = {'Unfertilized controls': lambda: Q(ZeroNControl=True)}
+# Filters over treatment-varying factors get a "Matching treatments / Full studies" switch. With
+# Full studies a filter keeps every treatment of an experiment (one publication at one site) in
+# which any treatment matches, e.g. fertilized treatments together with their zero-N control.
+STUDY_SCOPED = ('fert', 'ctrl', 'mgmt', 'sys')
+
+
+def _scoped(q, key, study_keys):
+    """q, widened to whole experiments when the user switched this filter to Full studies."""
+    if key in study_keys:
+        return Q(ExperimentID__in=Treatment.objects.filter(q).values('ExperimentID'))
+    return q
+
+
+def _treatment_values(field):
+    """Distinct non-blank values of a Treatment field, sorted, for a filter dropdown."""
+    return sorted(v for v in Treatment.objects.values_list(field, flat=True).distinct() if v)
+
+
+def _any_of(labels, filters, extra=None):
+    """OR of the filters for the chosen labels (plus an optional extra Q)."""
+    q = extra or Q(pk__in=[])
+    for label in labels:
+        if label in filters:
+            q |= filters[label]()
+    return q
+
+
 def get_data(request):
     # -------------------------------------------------------------------------
     # PART 1: AJAX REQUEST (Diagnostic + Functional)
@@ -161,6 +194,9 @@ def get_data(request):
         selected_soil = data.get('soil', [])
         selected_cont = data.get('continent', [])
         selected_country = data.get('country', [])
+        selected_ctrl = data.get('controls', [])
+        selected_sys = data.get('system', [])
+        study_keys = set(data.get('studies', [])) & set(STUDY_SCOPED)
 
         ENV_COLUMN_MAP = {
             'Soil Temperature': 'soilt',       
@@ -247,7 +283,7 @@ def get_data(request):
         if selected_ins:
             treatment_qs = treatment_qs.filter(FluxInstrument__in=selected_ins)
         if selected_mgmt:
-            treatment_qs = treatment_qs.filter(Management__in=selected_mgmt)
+            treatment_qs = treatment_qs.filter(_scoped(Q(Management__in=selected_mgmt), 'mgmt', study_keys))
         if selected_crops:
             treatment_qs = treatment_qs.filter(PrimaryCrop__in=selected_crops)
         if selected_cont:
@@ -255,8 +291,15 @@ def get_data(request):
         if selected_country:
             treatment_qs = treatment_qs.filter(ExperimentID__SiteID__Country__in=selected_country)
         if selected_fert:
-            # Note: This join can cause duplicates, so we distinct() later
-            treatment_qs = treatment_qs.filter(measurements__nitrogentype__in=selected_fert)
+            # Any chosen N type or status. The type join can cause duplicates, so we distinct() later.
+            types = [f for f in selected_fert if f not in FERT_STATUS_FILTERS]
+            treatment_qs = treatment_qs.filter(_scoped(_any_of(
+                selected_fert, FERT_STATUS_FILTERS, Q(measurements__nitrogentype__in=types) if types else None),
+                'fert', study_keys))
+        if selected_ctrl:
+            treatment_qs = treatment_qs.filter(_scoped(_any_of(selected_ctrl, CONTROL_FILTERS), 'ctrl', study_keys))
+        if selected_sys:
+            treatment_qs = treatment_qs.filter(_scoped(Q(System__in=selected_sys), 'sys', study_keys))
 
         # C. Execute Data Fetch
         filtered_treatments = list(treatment_qs.distinct().values(
@@ -342,6 +385,7 @@ def get_data(request):
                 'environment': selected_env, 'fertilizer': selected_fert,
                 'crops': selected_crops, 'soil': selected_soil,
                 'continent': selected_cont, 'country': selected_country,
+                'controls': selected_ctrl, 'system': selected_sys, 'studies': sorted(study_keys),
             },
             count=sum(len(v) for v in treatment_map.values()),
         )
@@ -356,14 +400,16 @@ def get_data(request):
     # -------------------------------------------------------------------------
     elif request.method == 'POST':
         selectedList = request.POST.get('selected', '')
+        # Whole-key membership: a substring test made "country" also select "cont".
+        selected = set(selectedList.split(','))
         dropdown_dict = {}
         labels = []
-        if 'ins' in selectedList:
+        if 'ins' in selected:
             dropdown_dict['Flux Instrument'] = list(Treatment.objects.values_list('FluxInstrument', flat=True).distinct())
             dropdown_dict['ins'] = list(
                 Treatment.objects.values_list('FluxInstrument', flat=True).distinct())
             labels.append('Flux Instrument')
-        if 'env' in selectedList:
+        if 'env' in selected:
             env_options = [
                 'Soil Temperature', 
                 'Soil VWC', 
@@ -379,11 +425,10 @@ def get_data(request):
             dropdown_dict['Environmental Variables'] = env_options
             dropdown_dict['env'] = env_options
             labels.append('Environmental Variables')
-        if 'mgmt' in selectedList:
-            dropdown_dict['Management'] = list(Treatment.objects.values_list('Management', flat=True).distinct())
-            dropdown_dict['mgmt'] = list(Treatment.objects.values_list('Management', flat=True).distinct())
-            labels.append('Management')
-        if 'fert' in selectedList:
+        if 'mgmt' in selected:
+            dropdown_dict['mgmt'] = _treatment_values('Management')
+            labels.append('Tillage / Land Use')
+        if 'fert' in selected:
             dropdown_dict['Fertilizer Form'] = list(
                 RawMeasurementTreatment.objects
                 .exclude(nitrogentype__isnull=True)   # Drops NULL values
@@ -391,7 +436,7 @@ def get_data(request):
                 .values_list('nitrogentype', flat=True)
                 .distinct()
             )
-            dropdown_dict['fert'] = list(
+            dropdown_dict['fert'] = list(FERT_STATUS_FILTERS) + list(
                 RawMeasurementTreatment.objects
                 .exclude(nitrogentype__isnull=True)   # Drops NULL values
                 .exclude(nitrogentype__exact='')      # Drops empty strings ""
@@ -400,10 +445,10 @@ def get_data(request):
             )
 
             labels.append('Fertilizer Form')
-        if 'crop' in selectedList:
+        if 'crop' in selected:
             dropdown_dict['crop'] = list(Treatment.objects.values_list('PrimaryCrop', flat=True).distinct())
             labels.append('Crop')
-        if 'cont' in selectedList:
+        if 'cont' in selected:
             continents = list(
                 Site.objects.exclude(Continent__isnull=True)
                 .values_list('Continent', flat=True).distinct().order_by('Continent')
@@ -411,7 +456,7 @@ def get_data(request):
             dropdown_dict['Continent'] = continents
             dropdown_dict['cont'] = continents
             labels.append('Continent')
-        if 'country' in selectedList:
+        if 'country' in selected:
             countries = list(
                 Site.objects.exclude(Country__isnull=True)
                 .values_list('Country', flat=True).distinct().order_by('Country')
@@ -419,11 +464,11 @@ def get_data(request):
             dropdown_dict['Country'] = countries
             dropdown_dict['country'] = countries
             labels.append('Country')
-        if 'soil' in selectedList:
+        if 'soil' in selected:
             dropdown_dict['Soil Measurements'] = ['Soil pH', 'Soil Organic Carbon', 'Soil Bulk Density']
             dropdown_dict['soil'] = ['Soil pH', 'Soil Organic Carbon', 'Soil Bulk Density']
             labels.append('Soil Measurements')
-        if 'texture' in selectedList:
+        if 'texture' in selected:
             dropdown_dict['Soil Texture'] = ['Sand', 'Silt', 'Clay', 'Loam', 'Sandy Loam', 'Silt Loam', 'Clay Loam',
                                              'Sandy Clay Loam', 'Silty Clay Loam', 'Sandy Clay', 'Silty Clay',
                                              'Loamy Sand'
@@ -432,6 +477,12 @@ def get_data(request):
                                                 'Sandy Clay Loam', 'Silty Clay Loam', 'Sandy Clay', 'Silty Clay',
                                                 'Loamy Sand']
             labels.append('Soil Texture')
+        if 'ctrl' in selected:
+            dropdown_dict['ctrl'] = list(CONTROL_FILTERS)
+            labels.append('Zero-N Controls')
+        if 'sys' in selected:
+            dropdown_dict['sys'] = _treatment_values('System')
+            labels.append('Farming System')
 
         dropdown_dict['keys'] = selectedList.split(",")
         dropdown_dict['labels'] = labels
@@ -441,14 +492,17 @@ def get_data(request):
         labels_dict['env'] = 'Env Covariates (all of these)'
         labels_dict['ins'] = 'Flux Instrument (any of these)'
         labels_dict['fert'] = 'Fertilizer Form (any of these)'
-        labels_dict['mgmt'] = 'Management (any of these)'
+        labels_dict['mgmt'] = 'Tillage / Land Use (any of these)'
+        labels_dict['sys'] = 'Farming System (any of these)'
         labels_dict['crop'] = 'Crop (any of these)'
         labels_dict['cont'] = 'Continent (any of these)'
         labels_dict['country'] = 'Country (any of these)'
         labels_dict['soil'] = 'Soil Measurements (all of these)'
         labels_dict['texture'] = 'Soil Texture (any of these)'
+        labels_dict['ctrl'] = 'Zero-N Controls'
 
         dropdown_dict['labels_dict'] = labels_dict
+        dropdown_dict['study_scoped'] = STUDY_SCOPED
 
         # 1. Query Experiments with related Site and Publication data.
         #    Abstract is intentionally NOT fetched here — it's the largest field

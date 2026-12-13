@@ -474,6 +474,11 @@
                 soil:        $('#soil').val() || [],
                 continent:   $('#cont').val() || [],
                 country:     $('#country').val() || [],
+                controls:    $('#ctrl').val() || [],
+                system:      $('#sys').val() || [],
+                studies:     $('.scope-switch input:checked').map(function() {
+                                 return this.id.replace(/-scope$/, '');
+                             }).get(),
             };
 
             console.log("Sending Filter Data:", filterData);
@@ -853,6 +858,24 @@
 
 
     <style>
+        /* "Matching treatments / Full studies" switch under study-scoped filters */
+        .scope-toggle { display: flex; align-items: center; justify-content: center; gap: 6px;
+                        margin-top: 6px; font-size: 12px; color: #52514e; }
+        .scope-label { position: relative; cursor: help; }
+        .scope-label:hover::after, .scope-label:focus::after {
+            content: attr(data-tip); position: absolute; bottom: 125%; left: 50%; transform: translateX(-50%);
+            width: 220px; padding: 6px 8px; border-radius: 6px; background: #333; color: #fff;
+            font-size: 12px; line-height: 1.35; text-align: left; white-space: normal; z-index: 100000;
+            box-shadow: 0 4px 10px rgba(0,0,0,.2); }
+        .scope-switch { position: relative; display: inline-block; width: 32px; height: 18px; margin: 0; }
+        .scope-switch input { opacity: 0; width: 0; height: 0; }
+        .scope-slider { position: absolute; inset: 0; cursor: pointer; border-radius: 18px; background: #aab0b5;
+                        transition: background .15s; }
+        .scope-slider::before { content: ""; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px;
+                                border-radius: 50%; background: #fff; transition: transform .15s; }
+        .scope-switch input:checked + .scope-slider { background: #82968c; }
+        .scope-switch input:checked + .scope-slider::before { transform: translateX(14px); }
+        .scope-switch input:focus-visible + .scope-slider { outline: 2px solid #82968c; outline-offset: 2px; }
         .multiselecter{max-width:100%}
         .choices__input{width:90% !important; text-align:center; margin-left:auto; margin-right:auto; min-width:0 !important}
         .choices__item{background-color:#82968c !important; border:#6c757d !important; max-height:4vh !important}
@@ -1463,6 +1486,13 @@
                         <option value="{{item}}">{{item}}</option>
                         {% endfor %}
                     </select>
+                    {% if key in study_scoped %}
+                    <div class="scope-toggle">
+                        <span class="scope-label" tabindex="0" data-tip="Show only the treatments that match this filter.">Matching treatments</span>
+                        <label class="scope-switch"><input type="checkbox" id="{{key}}-scope" aria-label="Full studies"><span class="scope-slider"></span></label>
+                        <span class="scope-label" tabindex="0" data-tip="Show every treatment of each study (one publication at one site) in which any treatment matches, e.g. fertilized treatments together with their unfertilized control. Applies to this filter only; other filters still narrow the treatments shown.">Full studies</span>
+                    </div>
+                    {% endif %}
                 </div>
 
                 {% if forloop.counter|divisibleby:3 and not forloop.last %}

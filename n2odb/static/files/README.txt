@@ -86,7 +86,31 @@ Columns appear in the CSV in the order listed below. Missing values are blank.
   Secondary Crop               Secondary crop, if any
   Planted Crop                 Crop planted during this measurement period
   Management                   Management recorded at the measurement level
-  Management Style             Management recorded at the treatment level
+  Management Style             Tillage or land use of the treatment:
+                               Conventional till, Reduced till (incl. strip
+                               and shallow tillage), No-till, Grassland,
+                               Native/Unmanaged, Bare/Fallow; blank if not
+                               reported
+  System                       Farming system: Conventional (managed with
+                               synthetic inputs, incl. unfertilized controls
+                               in conventional trials), Organic (organic
+                               system, or only organic inputs with no
+                               conventional management described),
+                               Native/Unmanaged (native or quasi-unmanaged
+                               land), or Other (e.g. urban turf, bare-soil
+                               research plots)
+  N Fertilized                 True if the treatment received N fertilizer
+                               (mineral, manure, slurry or applied excreta)
+                               during its record, False if not, blank if not
+                               reported. Grazing alone does not count
+  Zero-N Control               True for an unfertilized treatment with no
+                               deliberate N input of its own, at the same site
+                               and period as the study's fertilized treatments:
+                               the same system without fertilizer, or a
+                               deliberate reference (set-aside, bare/fallow,
+                               native or unmanaged vegetation). Not legume
+                               systems that rely on N fixation. It may differ
+                               in crop from the fertilized treatments
   Flux Instrument              Measurement method (Static Chamber /
                                Automatic Chamber / Eddy Covariance)
 

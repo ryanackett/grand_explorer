@@ -28,3 +28,52 @@ class ExportCalculatedMoistureTests(TestCase):
         self.assertEqual(rows[0]['VWC Calculated (from WFPS + BD)'], '0.3')
         self.assertEqual(rows[0]['WFPS (fraction)'], '0.6')
         self.assertEqual(rows[0]['WFPS Calculated (from VWC + BD)'], '')
+
+
+class NFertilizationFilterTests(TestCase):
+    """Explorer N filters: Fertilizer Type statuses, Zero-N Controls, System, and the Full studies scope."""
+
+    @classmethod
+    def setUpTestData(cls):
+        site = Site.objects.create(Latitude=1, Longitude=2)
+        a = Experiment.objects.create(SiteID=site, PubID=Publication.objects.create())
+        b = Experiment.objects.create(SiteID=site, PubID=Publication.objects.create())
+        mk = lambda exp, name, **kw: Treatment.objects.create(ExperimentID=exp, PrimaryCrop='Corn',
+                                                              TreatmentName=name, **kw)
+        cls.ctrl = mk(a, 'ctrl', NFertilized=False, ZeroNControl=True, System='Native/Unmanaged')
+        cls.fert = mk(a, 'fert', NFertilized=True, System='Organic')
+        cls.other = mk(b, 'other', NFertilized=True)
+        cls.unknown = mk(b, 'unknown')
+        for t in (cls.ctrl, cls.fert, cls.other, cls.unknown):
+            RawMeasurementTreatment.objects.create(treatmentid=t, date=date(2020, 1, 1), n2oflux=1.0)
+        RawMeasurementTreatment.objects.create(treatmentid=cls.other, date=date(2020, 1, 2),
+                                               nitrogenapplied=50, nitrogentype='Urea')
+
+    def ids(self, **filters):
+        import json
+        resp = self.client.post('/get-data/', filters, content_type='application/json',
+                                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        return {t['id'] for e in json.loads(resp.json()['json_experiments']) for t in e['TreatmentIDs']}
+
+    def test_fertilizer_status(self):
+        self.assertEqual(self.ids(fertilizer=['Any fertilizer']), {self.fert.pk, self.other.pk})
+        self.assertEqual(self.ids(fertilizer=['Unfertilized']), {self.ctrl.pk})
+        self.assertEqual(self.ids(fertilizer=['Urea']), {self.other.pk})
+        self.assertEqual(self.ids(fertilizer=['Urea', 'Unfertilized']), {self.other.pk, self.ctrl.pk})
+
+    def test_controls(self):
+        self.assertEqual(self.ids(controls=['Unfertilized controls']), {self.ctrl.pk})
+        # Full studies: the control's whole experiment, so fertilized treatments keep their baseline.
+        self.assertEqual(self.ids(controls=['Unfertilized controls'], studies=['ctrl']), {self.ctrl.pk, self.fert.pk})
+        self.assertEqual(self.ids(), {self.ctrl.pk, self.fert.pk, self.other.pk, self.unknown.pk})
+
+    def test_full_studies_per_filter(self):
+        # Urea is only on "other"; Full studies brings its experiment-mate "unknown".
+        self.assertEqual(self.ids(fertilizer=['Urea'], studies=['fert']), {self.other.pk, self.unknown.pk})
+        # A scope only widens its own filter: other filters still narrow the result.
+        self.assertEqual(self.ids(fertilizer=['Urea'], studies=['fert'], system=['Organic']), set())
+        self.assertEqual(self.ids(system=['Organic'], studies=['sys']), {self.ctrl.pk, self.fert.pk})
+
+    def test_system(self):
+        self.assertEqual(self.ids(system=['Organic']), {self.fert.pk})
+        self.assertEqual(self.ids(system=['Organic', 'Native/Unmanaged']), {self.fert.pk, self.ctrl.pk})
