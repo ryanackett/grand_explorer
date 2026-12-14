@@ -583,14 +583,24 @@
         }));
 
         // --- 3. Bar (Crops) ---
-        const categories = data.crop_data.map(d => d.PrimaryCrop);
-        const counts = data.crop_data.map(d => d.count);
+        // crop_data comes sorted by count; past the top 10 the bars are slivers and labels collide.
+        const topCrops = data.crop_data.slice(0, 10);
+        const otherCount = data.crop_data.slice(10).reduce((n, d) => n + d.count, 0);
+        const categories = topCrops.map(d => d.PrimaryCrop || 'Not reported');
+        const counts = topCrops.map(d => d.count);
+        if (otherCount) { categories.push('Other'); counts.push(otherCount); }
         Highcharts.chart('crop-chart', {
             chart: { type: 'column', height: 200, backgroundColor: 'transparent' },
             title: { text: '' },
             xAxis: { 
                 categories: categories,
                 labels: {
+                    // "Zea mays (Corn)" -> "Corn" so labels fit; the tooltip keeps the full name.
+                    formatter: function () {
+                        const common = String(this.value).match(/\(([^)]+)\)\s*$/);
+                        return common ? common[1] : this.value;
+                    },
+                    rotation: -45,
                     style: {
                         fontSize: '1rem', // Increased font size
                         fontWeight: '300', // Made slightly bolder
