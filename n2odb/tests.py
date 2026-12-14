@@ -67,6 +67,18 @@ class NFertilizationFilterTests(TestCase):
         self.assertEqual(self.ids(controls=['Unfertilized controls'], studies=['ctrl']), {self.ctrl.pk, self.fert.pk})
         self.assertEqual(self.ids(), {self.ctrl.pk, self.fert.pk, self.other.pk, self.unknown.pk})
 
+    def test_years_of_flux_data(self):
+        # Unrounded elapsed years first-to-last flux: 562 days is 1.54, 370 days is 1.01, a single date is 0;
+        # a later row without a flux does not extend the record.
+        RawMeasurementTreatment.objects.create(treatmentid=self.fert, date=date(2021, 7, 16), n2oflux=2.0)
+        RawMeasurementTreatment.objects.create(treatmentid=self.other, date=date(2021, 1, 5), n2oflux=2.0)
+        RawMeasurementTreatment.objects.create(treatmentid=self.ctrl, date=date(2022, 6, 1), soilt=10.0)
+        self.assertEqual(self.ids(years=[0, 1]), {self.ctrl.pk, self.unknown.pk})
+        self.assertEqual(self.ids(years=[1, 2]), {self.fert.pk, self.other.pk})
+        self.assertEqual(self.ids(years=[2, 20]), set())
+        # Malformed input is ignored rather than erroring.
+        self.assertEqual(self.ids(years=['x', 2]), {self.ctrl.pk, self.fert.pk, self.other.pk, self.unknown.pk})
+
     def test_full_studies_per_filter(self):
         # Urea is only on "other"; Full studies brings its experiment-mate "unknown".
         self.assertEqual(self.ids(fertilizer=['Urea'], studies=['fert']), {self.other.pk, self.unknown.pk})

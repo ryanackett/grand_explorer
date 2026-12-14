@@ -11,6 +11,7 @@ import json
 from django.db.models import F
 from collections import defaultdict
 import datetime
+import math
 from django.db.models import Count, Avg, Min, Max, Sum, Q
 from django.views.decorators.csrf import csrf_exempt
 from .utils import Echo, _log_user_action
@@ -151,6 +152,14 @@ def _scoped(q, key, study_keys):
     return q
 
 
+def _flux_years():
+    """{TreatmentID: years elapsed from first to last N2O flux (days / 365.25, unrounded)}, for the Experiment
+    Duration slider. Gaps between measurements count as elapsed time."""
+    rows = (RawMeasurementTreatment.objects.filter(n2oflux__isnull=False)
+            .values('treatmentid').annotate(first=Min('date'), last=Max('date')))
+    return {r['treatmentid']: (r['last'] - r['first']).days / 365.25 for r in rows}
+
+
 def _treatment_values(field):
     """Distinct non-blank values of a Treatment field, sorted, for a filter dropdown."""
     return sorted(v for v in Treatment.objects.values_list(field, flat=True).distinct() if v)
@@ -196,6 +205,7 @@ def get_data(request):
         selected_country = data.get('country', [])
         selected_ctrl = data.get('controls', [])
         selected_sys = data.get('system', [])
+        selected_years = data.get('years', [])
         study_keys = set(data.get('studies', [])) & set(STUDY_SCOPED)
 
         ENV_COLUMN_MAP = {
@@ -273,6 +283,14 @@ def get_data(request):
                         .values_list('pk', flat=True)
                     )
                     valid_treatment_ids = valid_treatment_ids.intersection(ids_with_soil)
+
+        # C. Experiment Duration: [min, max] years from first to last N2O flux, per treatment.
+        try:
+            lo, hi = (float(v) for v in selected_years)
+        except (TypeError, ValueError):
+            lo = hi = None  # absent or malformed: no year filter
+        if lo is not None:
+            valid_treatment_ids &= {t for t, n in _flux_years().items() if lo <= n <= hi}
 
         # ---------------------------------------------------------------------
         # 3. BUILD FINAL QUERY
@@ -386,6 +404,7 @@ def get_data(request):
                 'crops': selected_crops, 'soil': selected_soil,
                 'continent': selected_cont, 'country': selected_country,
                 'controls': selected_ctrl, 'system': selected_sys, 'studies': sorted(study_keys),
+                'years': selected_years,
             },
             count=sum(len(v) for v in treatment_map.values()),
         )
@@ -484,6 +503,8 @@ def get_data(request):
             dropdown_dict['sys'] = _treatment_values('System')
             labels.append('Farming System')
 
+        # Experiment Duration is a permanent map-toolbar slider, so it always needs its upper bound.
+        dropdown_dict['years_max'] = math.ceil(max(_flux_years().values(), default=1))
         dropdown_dict['keys'] = selectedList.split(",")
         dropdown_dict['labels'] = labels
         dropdown_dict['dropdown_dict'] = dropdown_dict
