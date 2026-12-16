@@ -193,6 +193,9 @@ def build_plan(submission) -> dict:
             "SecondaryCrop": _fit(Treatment, "SecondaryCrop", tv("secondary_crop"), warnings),
             "CoverCrop": _fit(Treatment, "CoverCrop", tv("cover_crop"), warnings),
             "Management": _fit(Treatment, "Management", tv("management"), warnings),
+            "System": _fit(Treatment, "System", tv("system"), warnings),
+            "NFertilized": {"Yes": True, "No": False}.get(tv("n_fertilized")),
+            "ZeroNControl": tv("zero_n_control") == "Yes",
             "Tillage": _fit(Treatment, "Tillage", tv("tillage"), warnings),
             "FluxInstrument": _fit(Treatment, "FluxInstrument", tv("flux_instrument"), warnings),
             "SandMean": _num(tv("sand")), "SiltMean": _num(tv("silt")), "ClayMean": _num(tv("clay")),
@@ -200,6 +203,8 @@ def build_plan(submission) -> dict:
             "SOMMean": _num(tv("som")),
             "TreatmentDescription": descriptions.get(t) or None,
         }
+        if tkwargs["ZeroNControl"] and tkwargs["NFertilized"] is not False:
+            blocking.append(f"Treatment '{t}' is a zero-N control, so N fertilized must be No.")
         records = _raw_records(norm["perTreatment"][t]["records"], tkwargs["Management"])
         raw_total += len(records)
         plan_treatments.append({"name": t, "kwargs": tkwargs, "records": records})

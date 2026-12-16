@@ -1298,7 +1298,6 @@ def _detected_treatments(submission: UploadSubmission, trt_col: str | None) -> l
 # live database, so contributors reuse the existing controlled vocabulary rather
 # than inventing new spellings. field_id -> Treatment model column.
 _SUGGEST_FROM_DB = {
-    "management": "Management",
     "flux_instrument": "FluxInstrument",
 }
 
@@ -1350,10 +1349,9 @@ def _with_db_options(field_groups: list[dict]) -> list[dict]:
 
 def _option_choices() -> dict:
     """Controlled vocabularies for constrained metadata fields, for the LLM to pick
-    from (texture = the fixed USDA list; management / flux = the same existing DB
-    values the Soil & Management dropdowns are built from)."""
-    tex = site_fields.get("texture_class")
-    choices = {"texture_class": list(tex.options) if tex else []}
+    from: each field's fixed options (texture, tillage / land use, farming system, N
+    status), and for flux instrument the same existing DB values its dropdown is built from."""
+    choices = {f.id: list(f.options) for f in site_fields.SITE_FIELDS if f.options}
     for fid, col in _SUGGEST_FROM_DB.items():
         choices[fid] = _existing_values(col)
     return choices

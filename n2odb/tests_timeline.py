@@ -715,6 +715,24 @@ class PromoteTests(AuthedWorkbenchTestCase):
         self.assertTrue(plan["promotable"])
         self.assertEqual(Publication.objects.count(), before)  # nothing written
 
+    def test_n_status_and_system(self):
+        from n2odb.services import promote
+        crop = {"value": "maize", "source": "user"}
+        per = lambda **kw: {k: {"value": v, "source": "user"} for k, v in kw.items()}  # noqa: E731
+        sub = self._mk(treatment_details={
+            "treatments": ["NT", "CT"], "scopes": {"Crop & management": "per_treatment"},
+            "per_treatment": {"NT": {"primary_crop": crop, **per(n_fertilized="No", zero_n_control="Yes",
+                                                                  system="Organic")},
+                              "CT": {"primary_crop": crop, **per(n_fertilized="Yes")}}})
+        kw = {t["name"]: t["kwargs"] for t in promote.build_plan(sub)["treatments"]}
+        self.assertEqual((kw["NT"]["NFertilized"], kw["NT"]["ZeroNControl"], kw["NT"]["System"]),
+                         (False, True, "Organic"))
+        self.assertEqual((kw["CT"]["NFertilized"], kw["CT"]["ZeroNControl"]), (True, False))
+        # A zero-N control must be unfertilized (the Treatment check constraint).
+        sub.treatment_details["per_treatment"]["NT"]["n_fertilized"]["value"] = "Yes"
+        self.assertIn("Treatment 'NT' is a zero-N control, so N fertilized must be No.",
+                      promote.build_plan(sub)["blocking"])
+
     def test_promote_creates_linked_rows(self):
         from n2odb.services import promote
         from n2odb.models import (Publication, Site, Experiment, Treatment,
