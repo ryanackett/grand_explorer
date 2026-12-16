@@ -18,7 +18,7 @@ _EVENTS = [
         "fields": [
             {"key": "amount", "value": 135, "unit": "kg N/ha"},
             {"key": "input_form", "value": "urea"},
-            {"key": "input_source", "value": "synthetic"},   # resolves to canonical casing
+            {"key": "input_source", "value": "synthetic"},   # not used: the type comes from the form
         ],
         "source_quote": "135 kg N ha-1 as urea", "confidence": 0.9,
     },
@@ -85,7 +85,7 @@ class PaperEventsTests(TestCase):
         self.assertEqual(f0["fields"]["n_amount"], 135)
         self.assertEqual(f0["fields"]["n_unit"], "kg N/ha")
         self.assertEqual(f0["fields"]["form"], "urea")
-        self.assertEqual(f0["fields"]["type"], "Synthetic")   # 'synthetic' -> canonical
+        self.assertEqual(f0["fields"]["type"], "Urea")        # derived from the form, not the source
         self.assertEqual(f0["source"], "document")
         self.assertEqual(f0["date_hint"], "1 May 2018")       # as-stated, kept as a hint
 
@@ -732,6 +732,40 @@ class PromoteTests(AuthedWorkbenchTestCase):
         sub.treatment_details["per_treatment"]["NT"]["n_fertilized"]["value"] = "Yes"
         self.assertIn("Treatment 'NT' is a zero-N control, so N fertilized must be No.",
                       promote.build_plan(sub)["blocking"])
+
+    def test_type_for_form(self):
+        from n2odb.services.nitrogen_type import type_for_form
+        cases = {
+            # products, spelled as papers and the database write them
+            "Urea 46-0-0 (granular)": "Urea", "granular 46% urea": "Urea", "CO(NH2)2": "Urea",
+            "liquid 28% urea ammonium nitrate": "UAN", "URAN-32-0-0 liquid nitrogen": "UAN",
+            "Ammonium sulphate": "Ammonium Sulfate", "(NH4)2SO4": "Ammonium Sulfate",
+            "Ammonium Nitrate 34-0-0": "Ammonium Nitrate", "Calcium ammonium nitrate": "CAN",
+            "Calcium nitrate": "Nitrate", "KNO3": "Nitrate", "anhyrous ammonia": "Anhydrous Ammonia",
+            "diammonium phosphate (DAP)": "Ammonium Phosphate", "10-34-0": "Ammonium Phosphate",
+            # enhanced efficiency, organic and other categories
+            "UreaDMPP": "ESN", "SuperU 46-0-0 (granular)": "ESN", "ESN 44-0-0 (polymer coated granules)": "ESN",
+            "Dairy Cattle Manure Compost": "Manure", "cattle slurry": "Manure", "cover crop": "Cover Crop",
+            "Beef Cattle Urine": "Urine", "urine": "Urine", "Dairy Cattle Manure + UAN AgrotainPlus 28-0-0": "ESN",
+            "MacroPro": "Foliar",
+            # blends take the main N product; ammonium phosphate is the P starter
+            "Urea 46-0-0 (granular) + 11-52-0": "Urea", "10-34-0 + UAN 28-0-0": "UAN",
+            "anhydrous ammonia, monoammonium phosphate": "Anhydrous Ammonia",
+            # grade or generic only; no N; ordinary words that look like abbreviations
+            "6-24-24": "Unknown", "NPK 4:30:16": "Unknown", "Starter Fertilizer": "Unknown",
+            "TSP (triple super phosphate 0-46-0)": None, "muriate of potash": None, "urea, which can volatilize": "Urea",
+            "": None, "biochar": None,
+        }
+        self.assertEqual({k: type_for_form(k) for k in cases}, cases)
+
+    def test_derived_system(self):
+        from n2odb.services.promote import derived_system
+        self.assertEqual(derived_system(None, ["Urea", None]),
+                         ("Conventional", "farming system set to Conventional (synthetic N: Urea)."))
+        self.assertEqual(derived_system(None, ["Manure"]), (None, None))  # organic N says nothing
+        self.assertEqual(derived_system("Other", ["UAN"]), ("Other", None))  # an explicit choice is kept
+        self.assertEqual(derived_system("Organic", ["UAN"])[0], "Organic")
+        self.assertIn("marked Organic", derived_system("Organic", ["UAN"])[1])
 
     def test_promote_creates_linked_rows(self):
         from n2odb.services import promote

@@ -44,6 +44,7 @@ from .services import (
     llm_assist,
     manuscript_extract,
     manuscript_regex,
+    nitrogen_type,
     site_fields,
     suggest,
     tabular,
@@ -1633,12 +1634,11 @@ def _paper_events(submission: UploadSubmission, options: dict, treatments: list[
     ``"_per_treatment": {section_id: {treatment: [...]}}`` for sections where the paper ties
     some events to particular treatments (matched to the data's names): each treatment then
     gets the whole-site events and its own.
-    A fertiliser *type* is resolved to the DB vocabulary (off-list → left blank, so a
-    strict dropdown never shows an unlisted value).
+    A fertiliser *type* is derived from its form (nitrogen_type.type_for_form); an
+    unrecognised form leaves it blank for the contributor.
     """
     by_contract = {et.contract: et for et in event_fields.types()}
     out: dict = {et.id: [] for et in event_fields.types()}
-    nvocab = options.get("nitrogen_type", [])
 
     facts = submission.manuscript_facts or {}
     mapping = _treatment_map(submission, treatments or [])
@@ -1670,11 +1670,9 @@ def _paper_events(submission: UploadSubmission, options: dict, treatments: list[
             form = (parts.get("input_form") or {}).get("value")
             if form:
                 fields["form"] = form
-            raw_type = (parts.get("input_source") or {}).get("value")
-            if raw_type and nvocab:
-                canon = manuscript_extract._resolve_option(raw_type, nvocab)
-                if canon:
-                    fields["type"] = canon
+                ntype = nitrogen_type.type_for_form(form)
+                if ntype:
+                    fields["type"] = ntype
         elif et.id == "planting":
             crop = (parts.get("crop") or {}).get("value")
             if crop:
