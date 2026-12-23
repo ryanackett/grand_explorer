@@ -62,7 +62,10 @@ class Treatment(models.Model):
     PrimaryCrop = models.CharField(db_column='PrimaryCrop', max_length=128)  # Field name made lowercase.
     SecondaryCrop = models.CharField(db_column='SecondaryCrop', max_length=128, blank=True, null=True)  # Field name made lowercase.
     CoverCrop = models.CharField(db_column='CoverCrop', max_length=128, blank=True, null=True)  # Field name made lowercase.
-    Management = models.CharField(db_column='Management', max_length=16, blank=True, null=True)
+    # Tillage / land use: Conventional till, Reduced till, No-till, Grassland, Native/Unmanaged, Bare/Fallow.
+    Management = models.CharField(db_column='Management', max_length=32, blank=True, null=True)
+    # Farming system: Conventional, Organic, Native/Unmanaged (native or quasi-unmanaged land), Other.
+    System = models.CharField(db_column='System', max_length=32, blank=True, null=True)
     Tillage = models.CharField(db_column='Tillage', blank=False, null=True, max_length=32)
     FluxInstrument = models.CharField(db_column='FluxInstrument', max_length=45, blank=False, null=True)  # Field name made lowercase.
     TreatmentName = models.CharField(db_column='TreatmentName', max_length=45, blank=True, null=True)  # Field name made lowercase.
@@ -72,9 +75,22 @@ class Treatment(models.Model):
     TreatmentDescription = models.TextField(db_column='TreatmentDescription', blank=True, null=True)
     pHMean = models.FloatField(db_column='pH', blank=True, null=True)  # Field name made lowercase.
     BulkDensityMean = models.FloatField(db_column='BulkDensity', blank=True, null=True)
-    SOMMean = models.FloatField(db_column='SOMMean', blank=True, null=True)   
+    SOMMean = models.FloatField(db_column='SOMMean', blank=True, null=True)
+    # Whether the treatment received any N fertilizer. Null = not reported. Daily
+    # NitrogenApplied stores 0 on every non-application day, so a treatment without
+    # application events can't otherwise be told apart from one whose dates are missing.
+    NFertilized = models.BooleanField(db_column='NFertilized', blank=True, null=True)
+    # Unfertilized treatment with no deliberate N input of its own, at the same site and
+    # period as the study's fertilized treatments: the same system minus fertilizer, or a
+    # deliberate reference (set-aside, bare/fallow, native or unmanaged vegetation). Not
+    # legume systems whose N comes from fixation. May differ in crop from its comparisons.
+    ZeroNControl = models.BooleanField(db_column='ZeroNControl', default=False)
     class Meta:
         db_table = 'Treatment'
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(ZeroNControl=True) | models.Q(NFertilized=False),
+                                   name='zero_n_control_is_unfertilized'),
+        ]
 
 
 class Replication(models.Model):

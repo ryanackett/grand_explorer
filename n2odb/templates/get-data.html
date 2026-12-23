@@ -474,6 +474,14 @@
                 soil:        $('#soil').val() || [],
                 continent:   $('#cont').val() || [],
                 country:     $('#country').val() || [],
+                controls:    $('#ctrl').val() || [],
+                system:      $('#sys').val() || [],
+                // Full range means no year filter (keeps treatments without any flux years).
+                years:       (+$('#years-min').val() > 0 || +$('#years-max').val() < +$('#years-max').attr('max'))
+                                 ? [+$('#years-min').val(), +$('#years-max').val()] : [],
+                studies:     $('.scope-switch input:checked').map(function() {
+                                 return this.id.replace(/-scope$/, '');
+                             }).get(),
             };
 
             console.log("Sending Filter Data:", filterData);
@@ -568,6 +576,29 @@
                     shouldSort: false
                 });
             });
+
+            // Experiment Duration slider: keep min <= max, shade the selected span, show the range.
+            (function() {
+                var lo = document.getElementById('years-min'), hi = document.getElementById('years-max');
+                if (!lo) return;
+                var out = document.getElementById('years-out'), fill = document.querySelector('.dual-range .track-fill');
+                // Browsers restore form values on reload, but the map always loads unfiltered: start at the full range.
+                lo.value = lo.defaultValue; hi.value = hi.defaultValue;
+                function sync(e) {
+                    if (+lo.value > +hi.value) {
+                        if (e && e.target === lo) hi.value = lo.value; else lo.value = hi.value;
+                    }
+                    var min = +lo.min, span = (+lo.max - min) || 1;
+                    fill.style.left = ((lo.value - min) / span * 100) + '%';
+                    fill.style.right = ((+lo.max - hi.value) / span * 100) + '%';
+                    // When both thumbs sit at the top, the min thumb must be on top to be draggable.
+                    lo.style.zIndex = (+lo.value === +lo.max) ? 2 : 1;
+                    out.textContent = lo.value === hi.value ? lo.value : lo.value + '\u2013' + hi.value;
+                }
+                lo.addEventListener('input', sync); hi.addEventListener('input', sync); sync();
+                // A map-toolbar control, so it applies on release rather than waiting for Filter.
+                lo.addEventListener('change', submitFilter); hi.addEventListener('change', submitFilter);
+            })();
 
             // 2. Button Click
             $('#submit').on('click', function(e) {
@@ -853,6 +884,57 @@
 
 
     <style>
+        /* "Matching treatments / Full studies" switch under study-scoped filters */
+        .scope-toggle { display: flex; align-items: center; justify-content: center; gap: 6px;
+                        margin-top: 6px; font-size: 12px; color: #52514e; }
+        .scope-label { position: relative; cursor: help; }
+        .scope-label:hover::after, .scope-label:focus::after {
+            content: attr(data-tip); position: absolute; bottom: 125%; left: 50%; transform: translateX(-50%);
+            width: 220px; padding: 6px 8px; border-radius: 6px; background: #333; color: #fff;
+            font-size: 12px; line-height: 1.35; text-align: left; white-space: normal; z-index: 100000;
+            box-shadow: 0 4px 10px rgba(0,0,0,.2); }
+        .scope-switch { position: relative; display: inline-block; width: 32px; height: 18px; margin: 0; }
+        .scope-switch input { opacity: 0; width: 0; height: 0; }
+        .scope-slider { position: absolute; inset: 0; cursor: pointer; border-radius: 18px; background: #aab0b5;
+                        transition: background .15s; }
+        .scope-slider::before { content: ""; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px;
+                                border-radius: 50%; background: #fff; transition: transform .15s; }
+        .scope-switch input:checked + .scope-slider { background: #82968c; }
+        .scope-switch input:checked + .scope-slider::before { transform: translateX(14px); }
+        .scope-switch input:focus-visible + .scope-slider { outline: 2px solid #82968c; outline-offset: 2px; }
+        /* Experiment Duration: two native range inputs stacked on one track; only the thumbs take pointer events. */
+        /* Sits between the two map-toolbar buttons. The site's wide button style needs ~880px of map column to fit all
+           three in one row (~1360px viewport), so below the 1400px tier the slider takes its own line under the buttons. */
+        /* auto side margins centre the block between the buttons; the 16px bottom margin matches the buttons' own,
+           so align-items:center lines it up with the buttons rather than with the taller bar. */
+        .map-action-bar .years-filter { flex: 0 1 320px; min-width: 220px; margin: 0 auto 16px; text-align: center; padding: 0 6px; }
+        .map-action-bar #start-tutorial-btn { margin-right: 0; }  /* site-wide 4px button margin would off-centre the slider */
+        @media (max-width: 1399.98px) {
+            .map-action-bar { flex-wrap: wrap; }
+            .map-action-bar .years-filter { order: 3; flex: 1 1 100%; max-width: none; margin: 6px 0 2px; padding: 0 12px;
+                display: flex; align-items: center; gap: 14px; }
+            .map-action-bar .years-label { margin: 0; white-space: nowrap; }
+            .map-action-bar .dual-range { flex: 1; }
+        }
+        @media (max-width: 575.98px) {
+            /* Phones: label above a full-width track, so the handles have room to move. */
+            .map-action-bar .years-filter { display: block; text-align: center; }
+            .map-action-bar .years-label { margin-bottom: 4px; }
+        }
+        .years-label { font-size: 14px; color: #333; margin-bottom: 4px; }
+        .dual-range { position: relative; height: 28px; }
+        .dual-range .track, .dual-range .track-fill { position: absolute; top: 12px; height: 4px; border-radius: 2px; }
+        .dual-range .track { left: 0; right: 0; background: #d5d9dc; }
+        .dual-range .track-fill { background: #82968c; }
+        .dual-range input[type=range] { position: absolute; left: 0; top: 4px; width: 100%; height: 20px; margin: 0; padding: 0; border: 0; box-shadow: none; background: none;
+            pointer-events: none; -webkit-appearance: none; appearance: none; }
+        .dual-range input[type=range]::-webkit-slider-runnable-track { background: none; height: 20px; }
+        .dual-range input[type=range]::-moz-range-track { background: none; }
+        .dual-range input[type=range]::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; width: 18px; height: 18px;
+            margin-top: 1px; border-radius: 50%; background: #82968c; border: 2px solid #fff; box-shadow: 0 0 0 1px #82968c; cursor: pointer; }
+        .dual-range input[type=range]::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%;
+            background: #82968c; border: 2px solid #fff; box-shadow: 0 0 0 1px #82968c; cursor: pointer; }
+        .dual-range input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid #3B523D; outline-offset: 2px; }
         .multiselecter{max-width:100%}
         .choices__input{width:90% !important; text-align:center; margin-left:auto; margin-right:auto; min-width:0 !important}
         .choices__item{background-color:#82968c !important; border:#6c757d !important; max-height:4vh !important}
@@ -1458,11 +1540,19 @@
         {% load get_dictionary_items %}
         <div class="d-flex justify-content-center flex-wrap mt-100 multiselecter col-md-11">
             {% for key in keys %}
-                <div class="col-md-3 mb-3"> <select id="{{key}}" class="dynamic-filter" data-placeholder="Select {{ labels_dict|get_dictionary_items:key }}" multiple>
+                <div class="col-md-3 mb-3">
+                    <select id="{{key}}" class="dynamic-filter" data-placeholder="Select {{ labels_dict|get_dictionary_items:key }}" multiple>
                         {% for item in dropdown_dict|get_dictionary_items:key %}
                         <option value="{{item}}">{{item}}</option>
                         {% endfor %}
                     </select>
+                    {% if key in study_scoped %}
+                    <div class="scope-toggle">
+                        <span class="scope-label" tabindex="0" data-tip="Show only the treatments that match this filter.">Matching treatments</span>
+                        <label class="scope-switch"><input type="checkbox" id="{{key}}-scope" aria-label="Full studies"><span class="scope-slider"></span></label>
+                        <span class="scope-label" tabindex="0" data-tip="Show every treatment of each study (one publication at one site) in which any treatment matches, e.g. fertilized treatments together with their unfertilized control. Applies to this filter only; other filters still narrow the treatments shown.">Full studies</span>
+                    </div>
+                    {% endif %}
                 </div>
 
                 {% if forloop.counter|divisibleby:3 and not forloop.last %}
@@ -1492,6 +1582,14 @@
                             <button id="start-tutorial-btn" onclick="startTutorial()" class="btn btn-outline-secondary">
                                 ❓ Tutorial
                             </button>
+                        </div>
+                        <div class="years-filter">
+                            <div class="years-label">Experiment Duration (years): <span id="years-out">0&ndash;{{ years_max }}</span></div>
+                            <div class="dual-range">
+                                <div class="track"></div><div class="track-fill"></div>
+                                <input type="range" id="years-min" min="0" max="{{ years_max }}" step="1" value="0" aria-label="Minimum experiment duration in years">
+                                <input type="range" id="years-max" min="0" max="{{ years_max }}" step="1" value="{{ years_max }}" aria-label="Maximum experiment duration in years">
+                            </div>
                         </div>
                         <div>
                             <button id="add-all-cart-btn" class="btn btn-primary">

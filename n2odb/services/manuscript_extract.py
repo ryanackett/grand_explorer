@@ -73,7 +73,8 @@ FieldId = Literal[
     "pub_link", "pub_abstract",
     "site_latitude", "site_longitude", "site_name", "country", "map", "mat",
     "sand", "silt", "clay", "texture_class", "ph", "bulk_density", "som",
-    "primary_crop", "secondary_crop", "cover_crop", "tillage", "management", "flux_instrument",
+    "primary_crop", "secondary_crop", "cover_crop", "tillage", "management", "system",
+    "n_fertilized", "zero_n_control", "flux_instrument",
 ]
 _FIELD_ID_ORDER = get_args(FieldId)
 _VALID_FIELD_IDS = frozenset(_FIELD_ID_ORDER)
@@ -325,7 +326,9 @@ def _validate(facts: ManuscriptFacts, option_choices: dict | None = None) -> Man
                 logger.warning("Dropping out-of-range %s: %s", f.field, f.value)
                 continue
         if f.field in option_choices:
-            canon = _resolve_option(f.value, option_choices[f.field])
+            # Yes/No fields: the model sometimes answers with a boolean instead.
+            value = {"true": "Yes", "false": "No"}.get(str(f.value).strip().lower(), f.value)
+            canon = _resolve_option(value, option_choices[f.field])
             if canon is None:
                 logger.info("Dropping off-list %s value: %s", f.field, f.value)
                 continue
@@ -448,6 +451,28 @@ def _field_catalog() -> str:
     return "\n".join(lines)
 
 
+# What the categorical treatment fields mean; their allowed values come from the vocabulary section.
+_FIELD_DEFINITIONS = (
+    "\n\nFIELD DEFINITIONS:\n"
+    "  - management (Tillage / land use): how the soil is tilled, or the land use when it is not cropland: "
+    "Conventional till (inversion or full-width tillage), Reduced till (reduced, minimum, strip or "
+    "conservation tillage), No-till (direct drilling, no tillage), Grassland (pasture, hay or meadow), "
+    "Native/Unmanaged (native or unmanaged vegetation), Bare/Fallow (bare or fallow soil). The implement "
+    "itself goes in `tillage`.\n"
+    "  - system (Farming system): Conventional (synthetic inputs allowed), Organic (certified or "
+    "biologically based, no synthetic fertilizer or pesticide), Native/Unmanaged (native or quasi-"
+    "unmanaged land), Other (e.g. integrated or low-input systems that are neither).\n"
+    "  - n_fertilized (N fertilized): Yes if the treatment received any nitrogen fertilizer or N-"
+    "containing amendment (synthetic fertilizer, manure, compost); No if the paper states it received "
+    "none (e.g. a 0 kg N/ha or unfertilized control). Null if the paper does not say.\n"
+    "  - zero_n_control (Zero-N control): Yes only for an unfertilized treatment with no deliberate N input "
+    "of its own, at the same site and period as the study's fertilized treatments - the same system minus "
+    "fertilizer, or a deliberate reference such as set-aside, bare/fallow or native vegetation. Not a "
+    "legume system whose N comes from fixation. No for every other treatment. A Zero-N control always "
+    "has n_fertilized = No."
+)
+
+
 def _vocab_section(option_choices: dict | None) -> str:
     """Instruction block listing the allowed values for controlled fields."""
     if not option_choices:
@@ -455,7 +480,8 @@ def _vocab_section(option_choices: dict | None) -> str:
     lines = []
     for fid, opts in option_choices.items():
         if opts:
-            lines.append(f"  - {_label_for(fid)} ({fid}): " + " | ".join(opts))
+            f = site_fields.get(fid)
+            lines.append(f"  - {f.label if f else _label_for(fid)} ({fid}): " + " | ".join(opts))
     if not lines:
         return ""
     return (
@@ -493,8 +519,9 @@ _SCOPE_RULES = (
 _ALWAYS_FILL = (
     "- ALWAYS report every one of these the paper gives, even when it is the same for all treatments: "
     "the soil properties (sand, silt, clay, texture_class, ph, bulk_density, som - soil organic carbon "
-    "counts as som), mean annual precipitation and temperature (map, mat), and management (management "
-    "style), tillage, flux_instrument and primary_crop. Same for all treatments: one fact with `treatment` "
+    "counts as som), mean annual precipitation and temperature (map, mat), tillage / land use (management), "
+    "farming system (system), N status (n_fertilized, zero_n_control), tillage, flux_instrument and "
+    "primary_crop. Same for all treatments: one fact with `treatment` "
     "null. Different: one fact per treatment. Never leave a field out because it is uniform or because "
     "you are focusing on treatment differences.\n"
 )
@@ -582,6 +609,7 @@ def _system_prompt(already_have: list[str], option_choices: dict | None = None,
         "FIELDS. Each Fact's `field` MUST be exactly one of these ids (copy the id "
         "verbatim); fill only the ones the paper states:\n"
         + _field_catalog()
+        + _FIELD_DEFINITIONS
         + _vocab_section(option_choices)
     )
 

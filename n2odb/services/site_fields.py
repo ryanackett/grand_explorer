@@ -26,6 +26,10 @@ _USDA_TEXTURE = (
     "Sandy clay loam", "Clay loam", "Silty clay loam", "Sandy clay",
     "Silty clay", "Clay",
 )
+# Treatment.Management (tillage / land use) and Treatment.System (farming system); see models.py.
+_TILLAGE_LAND_USE = ("Conventional till", "Reduced till", "No-till", "Grassland", "Native/Unmanaged", "Bare/Fallow")
+_FARMING_SYSTEM = ("Conventional", "Organic", "Native/Unmanaged", "Other")
+_YES_NO = ("Yes", "No")
 
 SITE_FIELDS: list[CanonicalField] = [
     # --- Publication ---
@@ -86,10 +90,18 @@ SITE_FIELDS: list[CanonicalField] = [
                    aliases=("secondary crop", "rotation crop", "second crop")),
     CanonicalField("cover_crop", "Cover crop", "Crop & management", dtype="string",
                    aliases=("cover crop", "cover")),
-    CanonicalField("tillage", "Tillage practice", "Crop & management", dtype="string",
-                   aliases=("tillage", "tillage practice", "till", "tillage system")),
-    CanonicalField("management", "Management", "Crop & management", dtype="string",
-                   aliases=("management", "management practice", "treatment", "system")),
+    CanonicalField("tillage", "Tillage implement", "Crop & management", dtype="string",
+                   aliases=("tillage", "tillage implement", "tillage practice", "till")),
+    CanonicalField("management", "Tillage / land use", "Crop & management", dtype="string",
+                   options=_TILLAGE_LAND_USE,
+                   aliases=("tillage / land use", "land use", "tillage system", "management")),
+    CanonicalField("system", "Farming system", "Crop & management", dtype="string",
+                   options=_FARMING_SYSTEM,
+                   aliases=("farming system", "production system")),
+    CanonicalField("n_fertilized", "N fertilized", "Crop & management", dtype="string",
+                   options=_YES_NO, aliases=("n fertilized", "n fertilised")),
+    CanonicalField("zero_n_control", "Zero-N control", "Crop & management", dtype="string",
+                   options=_YES_NO, aliases=("zero-n control", "zero n control", "unfertilized control")),
     CanonicalField("flux_instrument", "Flux measurement method", "Crop & management",
                    dtype="string",
                    # No bare "chamber" alias — it collides with "Chamber_ID" columns.

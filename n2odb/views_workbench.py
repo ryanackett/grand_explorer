@@ -44,6 +44,7 @@ from .services import (
     llm_assist,
     manuscript_extract,
     manuscript_regex,
+    nitrogen_type,
     site_fields,
     suggest,
     tabular,
@@ -1298,7 +1299,6 @@ def _detected_treatments(submission: UploadSubmission, trt_col: str | None) -> l
 # live database, so contributors reuse the existing controlled vocabulary rather
 # than inventing new spellings. field_id -> Treatment model column.
 _SUGGEST_FROM_DB = {
-    "management": "Management",
     "flux_instrument": "FluxInstrument",
 }
 
@@ -1350,10 +1350,9 @@ def _with_db_options(field_groups: list[dict]) -> list[dict]:
 
 def _option_choices() -> dict:
     """Controlled vocabularies for constrained metadata fields, for the LLM to pick
-    from (texture = the fixed USDA list; management / flux = the same existing DB
-    values the Soil & Management dropdowns are built from)."""
-    tex = site_fields.get("texture_class")
-    choices = {"texture_class": list(tex.options) if tex else []}
+    from: each field's fixed options (texture, tillage / land use, farming system, N
+    status), and for flux instrument the same existing DB values its dropdown is built from."""
+    choices = {f.id: list(f.options) for f in site_fields.SITE_FIELDS if f.options}
     for fid, col in _SUGGEST_FROM_DB.items():
         choices[fid] = _existing_values(col)
     return choices
@@ -1635,12 +1634,11 @@ def _paper_events(submission: UploadSubmission, options: dict, treatments: list[
     ``"_per_treatment": {section_id: {treatment: [...]}}`` for sections where the paper ties
     some events to particular treatments (matched to the data's names): each treatment then
     gets the whole-site events and its own.
-    A fertiliser *type* is resolved to the DB vocabulary (off-list → left blank, so a
-    strict dropdown never shows an unlisted value).
+    A fertiliser *type* is derived from its form (nitrogen_type.type_for_form); an
+    unrecognised form leaves it blank for the contributor.
     """
     by_contract = {et.contract: et for et in event_fields.types()}
     out: dict = {et.id: [] for et in event_fields.types()}
-    nvocab = options.get("nitrogen_type", [])
 
     facts = submission.manuscript_facts or {}
     mapping = _treatment_map(submission, treatments or [])
@@ -1672,11 +1670,9 @@ def _paper_events(submission: UploadSubmission, options: dict, treatments: list[
             form = (parts.get("input_form") or {}).get("value")
             if form:
                 fields["form"] = form
-            raw_type = (parts.get("input_source") or {}).get("value")
-            if raw_type and nvocab:
-                canon = manuscript_extract._resolve_option(raw_type, nvocab)
-                if canon:
-                    fields["type"] = canon
+                ntype = nitrogen_type.type_for_form(form)
+                if ntype:
+                    fields["type"] = ntype
         elif et.id == "planting":
             crop = (parts.get("crop") or {}).get("value")
             if crop:

@@ -25,6 +25,8 @@ from . import canonical
 
 # Score (0..100) thresholds → surfaced as a suggestion, and coloured by confidence.
 _MIN_SCORE = 74            # below this we offer no suggestion
+_SHORT_LEN = 5             # headers this short (normalized) need...
+_SHORT_MIN_SCORE = 90      # ...a near-exact fuzzy score
 _EXACT_CONFIDENCE = 1.0    # an exact alias hit always outranks any fuzzy match
 _FUZZY_CAP = 0.97          # fuzzy can approach but never reach an exact hit
 
@@ -121,7 +123,10 @@ def suggest(header: str, col_dtype: str | None = None, fields=None) -> Suggestio
             if score > best_score:
                 best_field, best_score = field_id, score
 
-    if best_field is None or best_score < _MIN_SCORE:
+    # One edit is a different word in a short header ("silt" vs "site" scores 75),
+    # so short headers need a near-exact fuzzy hit.
+    min_score = _SHORT_MIN_SCORE if len(norm) <= _SHORT_LEN else _MIN_SCORE
+    if best_field is None or best_score < min_score:
         return Suggestion(None, 0.0, "none")
 
     confidence = min(best_score / 100.0, _FUZZY_CAP)

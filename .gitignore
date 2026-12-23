@@ -35,3 +35,8 @@ hot_moments_dry_run.csv
 
 # Manuscript analysis (scripts, outputs, DB snapshots with user data) — kept out of GitHub
 analysis/
+
+zenodo_export/
+
+# Zenodo API token (secret)
+zenodo_token.txt

@@ -27,6 +27,12 @@ class SiteFieldSuggestTests(TestCase):
                     expected,
                 )
 
+    def test_short_soil_header_does_not_fuzzy_match_site_name(self):
+        # On the site step soil fields are absent, so "silt" must not fall to "Site name".
+        self.assertIsNone(
+            suggest.suggest("silt", "float", fields=site_fields.global_fields()).field_id
+        )
+
     def test_measurement_columns_do_not_match_site_fields(self):
         for header in ["CO2_flux", "CH4_flux", "Notes", "Chamber_ID"]:
             with self.subTest(header=header):

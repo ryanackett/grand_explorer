@@ -23,6 +23,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from ..models import Experiment, Publication, RawMeasurementTreatment, Site, Treatment
+from .nitrogen_type import type_for_form
 
 # Statuses a promote may run from — never a draft (not submitted), an already-promoted
 # one, or a rejected one.
@@ -96,6 +97,27 @@ def _fit(model, attr: str, value, warnings: list) -> str | None:
     return s
 
 
+# Nitrogen Type values that are synthetic fertilizer. A treatment that receives any of them is neither
+# organic nor unmanaged, so a farming system left blank is promoted as Conventional (Foliar is left out:
+# its source can be organic). A contributor's explicit choice is kept.
+SYNTHETIC_N_TYPES = frozenset({
+    "Urea", "UAN", "ESN", "Ammonium Nitrate", "Ammonium Phosphate", "Anhydrous Ammonia",
+    "Ammonium Sulfate", "Nitrate", "CAN", "Ammonia",
+})
+
+
+def derived_system(system, n_types) -> tuple:
+    """(farming system to write, warning or None) for a treatment given its fertilisation N types."""
+    synthetic = sorted(set(n_types) & SYNTHETIC_N_TYPES)
+    if not synthetic:
+        return system, None
+    if not system:
+        return "Conventional", f"farming system set to Conventional (synthetic N: {', '.join(synthetic)})."
+    if system == "Organic":
+        return system, f"marked Organic but receives synthetic N ({', '.join(synthetic)}); check it."
+    return system, None
+
+
 def _raw_records(records: list, management) -> list:
     """Turn normalized per-date records into RawMeasurementTreatment-ready kwargs."""
     out = []
@@ -112,6 +134,10 @@ def _raw_records(records: list, management) -> list:
         for fid in _RAW_TEXT:
             if rec.get(fid) not in (None, ""):
                 raw[fid] = _fit(RawMeasurementTreatment, fid, rec[fid], [])
+        if "nitrogenform" in raw and "nitrogentype" not in raw:  # the type follows from the form
+            ntype = type_for_form(raw["nitrogenform"])
+            if ntype:
+                raw["nitrogentype"] = ntype
         out.append({"date": _dt.date.fromisoformat(rec["date"]), "management": management, "raw": raw})
     return out
 
@@ -193,6 +219,9 @@ def build_plan(submission) -> dict:
             "SecondaryCrop": _fit(Treatment, "SecondaryCrop", tv("secondary_crop"), warnings),
             "CoverCrop": _fit(Treatment, "CoverCrop", tv("cover_crop"), warnings),
             "Management": _fit(Treatment, "Management", tv("management"), warnings),
+            "System": _fit(Treatment, "System", tv("system"), warnings),
+            "NFertilized": {"Yes": True, "No": False}.get(tv("n_fertilized")),
+            "ZeroNControl": tv("zero_n_control") == "Yes",
             "Tillage": _fit(Treatment, "Tillage", tv("tillage"), warnings),
             "FluxInstrument": _fit(Treatment, "FluxInstrument", tv("flux_instrument"), warnings),
             "SandMean": _num(tv("sand")), "SiltMean": _num(tv("silt")), "ClayMean": _num(tv("clay")),
@@ -200,7 +229,12 @@ def build_plan(submission) -> dict:
             "SOMMean": _num(tv("som")),
             "TreatmentDescription": descriptions.get(t) or None,
         }
+        if tkwargs["ZeroNControl"] and tkwargs["NFertilized"] is not False:
+            blocking.append(f"Treatment '{t}' is a zero-N control, so N fertilized must be No.")
         records = _raw_records(norm["perTreatment"][t]["records"], tkwargs["Management"])
+        tkwargs["System"], note = derived_system(tkwargs["System"], (r["raw"].get("nitrogentype") for r in records))
+        if note:
+            warnings.append(f"Treatment '{t}': {note}")
         raw_total += len(records)
         plan_treatments.append({"name": t, "kwargs": tkwargs, "records": records})
 
