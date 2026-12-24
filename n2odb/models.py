@@ -198,7 +198,7 @@ class UserAction(models.Model):
     # Distinguish between "Browsing" (get-data) and "Downloading" (data-cart)
     ACTION_CHOICES = [
         ('EXPLORE', 'Map Exploration'),     # AJAX updates
-        ('DOWNLOAD', 'Data Download'),      # CSV generation
+        ('DOWNLOAD_CART', 'Data Download'),      # CSV generation
     ]
     # 1. Who (Identity)
     session_key = models.CharField(max_length=40, null=True, blank=True)
@@ -213,8 +213,9 @@ class UserAction(models.Model):
     result_count = models.IntegerField(null=True, blank=True, help_text="Number of items returned/downloaded")
     # 3. When
     timestamp = models.DateTimeField(auto_now_add=True)
-    # 4. Bot Detection
+    # 4. Traffic to leave out of usage counts (set in utils._log_user_action)
     is_bot = models.BooleanField(default=False)
+    is_staff = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-timestamp']

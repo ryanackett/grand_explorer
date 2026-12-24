@@ -1,8 +1,13 @@
+from datetime import timedelta
+
 from django.contrib import admin
+from django.utils import timezone
+from django.utils.html import format_html
 from import_export.admin import ImportExportModelAdmin
 from import_export import resources, fields
 from import_export.widgets import ForeignKeyWidget
-from .models import Publication, Site, Experiment, Treatment, RawMeasurementTreatment
+from .models import Publication, Site, Experiment, Treatment, RawMeasurementTreatment, UserAction
+from .usage_report import describe_filters, summarize
 from .models_upload import (
     UploadSubmission, ManuscriptSource, UploadedDataFile, LlmExtractionCall,
 )
@@ -61,6 +66,93 @@ class UploadedDataFileAdmin(admin.ModelAdmin):
     exclude = ("file_bytes",)
     readonly_fields = ("sha256", "size_bytes", "sheet_count", "row_count",
                        "parse_status", "parse_error", "created_at")
+
+class TrafficFilter(admin.SimpleListFilter):
+    """Real visitors unless asked otherwise, so staff and bots never skew the summary."""
+    title = "who"
+    parameter_name = "who"
+    OPTIONS = {
+        None: ("Visitors", {"is_staff": False, "is_bot": False}),
+        "staff": ("Staff", {"is_staff": True}),
+        "bots": ("Bots", {"is_bot": True}),
+        "all": ("Everyone", {}),
+    }
+
+    def lookups(self, request, model_admin):
+        return [(k, label) for k, (label, _) in self.OPTIONS.items() if k]
+
+    def choices(self, changelist):
+        for key, (label, _) in self.OPTIONS.items():
+            yield {
+                "selected": self.value() == key,
+                "query_string": changelist.get_query_string(
+                    {self.parameter_name: key} if key else {}, [self.parameter_name]),
+                "display": label,
+            }
+
+    def queryset(self, request, queryset):
+        return queryset.filter(**self.OPTIONS.get(self.value(), self.OPTIONS[None])[1])
+
+
+@admin.register(UserAction)
+class UserActionAdmin(admin.ModelAdmin):
+    """Read-only usage log, with a summary of whatever the current filters select."""
+    change_list_template = "admin/n2odb/useraction/change_list.html"
+    list_display = ("timestamp", "action_type", "details", "result_count", "session", "user_email")
+    list_filter = (TrafficFilter, "timestamp", "action_type")
+    search_fields = ("session_key", "user_email")
+    list_per_page = 50
+
+    @admin.display(description="Filters used")
+    def details(self, obj):
+        return describe_filters(obj.filters) if obj.action_type == "EXPLORE" else ""
+
+    @admin.display(description="Session")
+    def session(self, obj):
+        # Click through to everything done in one session.
+        if not obj.session_key:
+            return "-"
+        return format_html('<a href="?who=all&q={}">{}</a>', obj.session_key, obj.session_key[:6])
+
+    def changelist_view(self, request, extra_context=None):
+        response = super().changelist_view(request, extra_context)
+        cl = getattr(response, "context_data", {}).get("cl")   # absent when it redirects
+        if cl:
+            response.context_data["usage"] = summarize(cl.queryset)
+        return response
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+_admin_index = admin.site.index
+
+
+def usage_index(request, extra_context=None):
+    """Admin homepage with the visitor usage summary, for staff who may view the log."""
+    context = {"show_usage": request.user.has_perm("n2odb.view_useraction")}
+    if context["show_usage"]:
+        periods = {"7": "Past 7 days", "30": "Past 30 days", "365": "Past year", "all": "All time"}
+        period = request.GET.get("period")
+        if period not in periods:
+            period = "30"
+        visits = UserAction.objects.filter(is_staff=False, is_bot=False)
+        if period != "all":
+            visits = visits.filter(timestamp__gte=timezone.now() - timedelta(days=int(period)))
+        context["usage"] = summarize(visits)
+        context["usage_periods"] = [(k, label, k == period) for k, label in periods.items()]
+    return _admin_index(request, {**context, **(extra_context or {})})
+
+
+admin.site.index = usage_index
+admin.site.index_template = "admin/usage_index.html"
+
 
 @admin.register(LlmExtractionCall)
 class LlmExtractionCallAdmin(admin.ModelAdmin):

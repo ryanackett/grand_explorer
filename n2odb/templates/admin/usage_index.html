@@ -1,0 +1,25 @@
+{% extends "admin/index.html" %}
+{# Admin homepage: usage summary first, with every page in the left sidebar (and still listed below). #}
+
+{% block nav-sidebar %}{% include "admin/nav_sidebar.html" %}{% endblock %}
+
+{% block content %}
+{% if show_usage %}
+<style>
+  .dashboard #content { width: auto; max-width: none; }
+  /* Use the space the admin reserves for Recent actions, which sits further down. */
+  @media (min-width: 1025px) { .u-home { margin-right: -300px; } }
+  .u-range { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 18px; }
+  .u-range [aria-current] { font-weight: 600; color: var(--body-loud-color); }
+  .u-range a:last-child { margin-left: auto; }
+</style>
+<div class="u-home">
+<nav class="u-range" aria-label="Period">
+  {% for key, label, selected in usage_periods %}<a href="?period={{ key }}"{% if selected %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  <a href="{% url 'admin:n2odb_useraction_changelist' %}">Every action, with filters &rarr;</a>
+</nav>
+{% if usage %}{% include "admin/n2odb/useraction/_usage.html" %}{% else %}<p>No visitor searches or downloads in this period.</p>{% endif %}
+</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}

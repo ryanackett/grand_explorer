@@ -1,0 +1,93 @@
+<style>
+  .usage { --bar: #257de0; --bar2: #f47230; margin-bottom: 28px; }
+  html[data-theme="dark"] .usage { --bar: #338ced; --bar2: #e76624; }
+  @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .usage { --bar: #338ced; --bar2: #e76624; } }
+  /* #usage: outrank the admin's own .module heading and text styles */
+  #usage h2 { font-size: 1rem; font-weight: 600; margin: 28px 0 4px; padding: 0; background: none; color: var(--body-fg); }
+  #usage h3 { font-size: .8125rem; margin: 0 0 8px; padding: 0; color: var(--body-fg); }
+  #usage p { margin: 0 0 12px; padding: 0; color: var(--body-quiet-color); max-width: 75ch; }
+  .u-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 22px 32px; }
+  .u-tiles { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0 0 4px; }
+  #usage .u-tiles, #usage .u-tiles :is(div, dt, dd) { padding: 0; }
+  .u-tiles div { display: flex; flex-direction: column-reverse; }
+  .u-tiles dt { color: var(--body-quiet-color); font-weight: normal; }
+  .u-tiles dd { margin: 0; font-size: 1.5rem; font-weight: 600; }
+  .usage ul.u-bars { list-style: none; margin: 0; padding: 0; }
+  .usage .u-bars li { list-style: none; display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 5.5em; gap: 10px; align-items: center; padding: 3px 0; }
+  .u-wide .u-bars li { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) 3em; }
+  .u-label { overflow-wrap: anywhere; line-height: 1.25; }
+  .u-track { display: block; }
+  .u-bar { display: block; height: 12px; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
+  .u-n { font-variant-numeric: tabular-nums; }
+  .u-n small { color: var(--body-quiet-color); }
+  .u-chart { height: 300px; margin-top: 10px; }
+  .u-chart .highcharts-root, .u-chart .highcharts-container { font-family: inherit !important; }
+  #usage details { margin-top: 6px; color: var(--body-quiet-color); }
+  #usage details table { margin-top: 8px; color: var(--body-fg); }
+  .u-bars li:hover .u-bar { filter: brightness(1.15); }
+</style>
+<section class="usage" id="usage" aria-label="Usage summary">
+  <dl class="u-tiles">{% for label, value in usage.tiles %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+  <p>A session is one browser, for up to two weeks. Only people who searched or downloaded appear here; GoatCounter counts everyone who visits.</p>
+
+  <h2>Activity by {{ usage.timeline.unit }}</h2>
+  <div class="u-chart" id="usage-chart" role="img" aria-label="Sessions and downloads by {{ usage.timeline.unit }}; the same numbers are in the table below"></div>
+  <details><summary>Show as a table</summary>
+    <table><thead><tr><th>{{ usage.timeline.unit|capfirst }}</th><th>Sessions</th><th>Downloads</th></tr></thead>
+    <tbody>{% for p in usage.timeline.points %}<tr><td>{{ p.label }}</td><td>{{ p.sessions }}</td><td>{{ p.downloads }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+
+  <div class="u-grid">
+    <div><h2>How far people get</h2><p>Share of sessions that did each thing.</p>
+      {% include "admin/n2odb/useraction/_bars.html" with bars=usage.steps %}</div>
+    {% if usage.filters %}<div><h2>Filters people use</h2><p>Share of sessions that used each filter.</p>
+      {% include "admin/n2odb/useraction/_bars.html" with bars=usage.filters %}</div>{% endif %}
+  </div>
+
+  {% if usage.values %}<h2>What people look for</h2><p>Sessions that picked each option, top 8.</p>
+  <div class="u-grid">{% for v in usage.values %}<div><h3>{{ v.title }}</h3>
+    {% include "admin/n2odb/useraction/_bars.html" with bars=v.bars %}</div>{% endfor %}</div>{% endif %}
+
+  {% if usage.downloaded %}<h2>What people download</h2><p>Downloads that included each one, top 8. Hover over a study for its title.</p>
+  <div class="u-grid">{% for v in usage.downloaded %}<div><h3>{{ v.title }}</h3>
+    {% include "admin/n2odb/useraction/_bars.html" with bars=v.bars %}</div>{% endfor %}</div>{% endif %}
+
+  {% if usage.empty %}<div class="u-wide"><h2>Searches that found nothing</h2><p>Data people wanted that the database couldn't give them, or filters that don't combine well. Sessions, top 8.</p>
+    {% include "admin/n2odb/useraction/_bars.html" with bars=usage.empty %}</div>{% endif %}
+</section>
+{{ usage.timeline.points|json_script:"usage-points" }}
+<script src="https://cdn.jsdelivr.net/npm/highcharts@11.4.8/highcharts.js" integrity="sha384-XxsZMNol0nU0LnC2cYsyhRNbfyK7CPmF7WrlFvZDdlCKn9hzVkXsHxCHVaKwkl76" crossorigin="anonymous"></script>
+<script>
+// Colors are CSS variables, so the chart follows the admin's light/dark switch.
+// Drawn on load: the sidebar comes later in the page and changes the width.
+window.addEventListener('load', function() {
+    if (!window.Highcharts) return;
+    var points = JSON.parse(document.getElementById('usage-points').textContent);
+    var quiet = {color: 'var(--body-quiet-color)', fontSize: '12px'};
+    function values(key) { return points.map(function(p) { return p[key]; }); }
+    Highcharts.chart('usage-chart', {
+        chart: {backgroundColor: 'transparent', spacing: [8, 4, 4, 0]},
+        title: {text: null}, credits: {enabled: false}, accessibility: {enabled: false},
+        legend: {align: 'left', verticalAlign: 'top', x: 0, margin: 14, symbolRadius: 6,
+                 itemStyle: {color: 'var(--body-fg)', fontWeight: 'normal', fontSize: '13px'},
+                 itemHoverStyle: {color: 'var(--body-loud-color)'}, itemHiddenStyle: {color: 'var(--body-quiet-color)'}},
+        xAxis: {categories: points.map(function(p) { return p.label; }), tickInterval: Math.ceil(points.length / 8),
+                tickLength: 0, lineColor: 'var(--border-color)', labels: {style: Object.assign({whiteSpace: 'nowrap'}, quiet), autoRotation: false},
+                crosshair: {width: 1, color: 'var(--body-quiet-color)'}},
+        yAxis: {min: 0, softMax: 4, allowDecimals: false, title: {text: null}, gridLineColor: 'var(--hairline-color)',
+                labels: {style: quiet}},
+        tooltip: {shared: true, backgroundColor: 'var(--body-bg)', borderColor: 'var(--border-color)',
+                  borderRadius: 8, style: {color: 'var(--body-fg)', fontSize: '13px'}},
+        // Downloads are columns so neither series can hide the other where they are equal.
+        series: [
+            {type: 'areaspline', name: 'Sessions', data: values('sessions'), color: 'var(--bar)', lineWidth: 2.5,
+             marker: {enabled: points.length === 1, symbol: 'circle', radius: 4, lineWidth: 2, lineColor: 'var(--body-bg)'},
+             fillColor: {linearGradient: {x1: 0, y1: 0, x2: 0, y2: 1}, stops: [
+                 [0, 'color-mix(in srgb, var(--bar) 32%, transparent)'],
+                 [1, 'color-mix(in srgb, var(--bar) 2%, transparent)']]}},
+            {type: 'column', name: 'Downloads', data: values('downloads'), color: 'var(--bar2)',
+             maxPointWidth: 12, borderWidth: 0, borderRadius: 4},
+        ],
+    });
+});
+</script>

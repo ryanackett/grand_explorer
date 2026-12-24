@@ -1,0 +1,7 @@
+<ul class="u-bars">
+  {% for b in bars %}<li{% if b.title %} title="{{ b.title }}"{% endif %}>
+    <span class="u-label">{{ b.label }}</span>
+    <span class="u-track">{% if b.n %}<span class="u-bar" style="width:{{ b.width|stringformat:'.1f' }}%"></span>{% endif %}</span>
+    <span class="u-n">{{ b.n }}{% if b.pct is not None %} <small>({{ b.pct }}%)</small>{% endif %}</span>
+  </li>{% endfor %}
+</ul>
