@@ -94,3 +94,13 @@ class UsageAdminTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user(
             'helper', email='helper@example.com', password='x', is_staff=True))
         self.assertNotContains(self.client.get(home), 'usage-chart')
+
+    def test_graph_covers_the_whole_period_even_before_the_first_action(self):
+        self.add('a')
+        start = timezone.now() - timedelta(days=7)
+        for url, query, points in ((reverse('admin:index'), {'period': '30'}, 31),
+                                   (reverse('admin:index'), {'period': '7'}, 8),
+                                   (self.url, {'timestamp__gte': str(start)}, 8),
+                                   (self.url, {}, 1)):
+            timeline = self.client.get(url, query).context['usage']['timeline']
+            self.assertEqual((timeline['unit'], len(timeline['points'])), ('day', points), query)

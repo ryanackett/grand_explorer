@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib import admin
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.html import format_html
 from import_export.admin import ImportExportModelAdmin
 from import_export import resources, fields
@@ -118,7 +119,8 @@ class UserActionAdmin(admin.ModelAdmin):
         response = super().changelist_view(request, extra_context)
         cl = getattr(response, "context_data", {}).get("cl")   # absent when it redirects
         if cl:
-            response.context_data["usage"] = summarize(cl.queryset)
+            since = parse_datetime(request.GET.get("timestamp__gte", ""))   # the date filter
+            response.context_data["usage"] = summarize(cl.queryset, since)
         return response
 
     def has_add_permission(self, request):
@@ -142,10 +144,11 @@ def usage_index(request, extra_context=None):
         period = request.GET.get("period")
         if period not in periods:
             period = "30"
-        visits = UserAction.objects.filter(is_staff=False, is_bot=False)
+        visits, since = UserAction.objects.filter(is_staff=False, is_bot=False), None
         if period != "all":
-            visits = visits.filter(timestamp__gte=timezone.now() - timedelta(days=int(period)))
-        context["usage"] = summarize(visits)
+            since = timezone.now() - timedelta(days=int(period))
+            visits = visits.filter(timestamp__gte=since)
+        context["usage"] = summarize(visits, since)
         context["usage_periods"] = [(k, label, k == period) for k, label in periods.items()]
     return _admin_index(request, {**context, **(extra_context or {})})
 

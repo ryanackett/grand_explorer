@@ -56,11 +56,11 @@ def _sessions(pairs, total=None, top=TOP):
     return _bars({label: len(s) for label, s in seen.items()}, total, top)
 
 
-def _timeline(rows):
-    """Sessions and downloads from the first action through today: per day up to a month,
+def _timeline(rows, since):
+    """Sessions and downloads from since (or the first action) through today: per day up to a month,
     per week up to half a year, then per month."""
     days = [r['timestamp'].date() for r in rows]
-    first, last = min(days), timezone.now().date()
+    first, last = min(days + ([since.date()] if since else [])), timezone.now().date()
     span = (last - first).days
     unit = 'day' if span <= 31 else 'week' if span <= 26 * 7 else 'month'
 
@@ -79,7 +79,8 @@ def _timeline(rows):
     return {'unit': unit, 'points': points}
 
 
-def summarize(queryset):
+def summarize(queryset, since=None):
+    """Totals for the queryset; since is the start of the period it was filtered to, if any."""
     # ponytail: totals up in Python on every page view; fine to ~100k rows, then
     # default the date filter to the past year.
     rows = list(queryset.order_by().values(
@@ -120,7 +121,7 @@ def summarize(queryset):
             ('Downloads', len(downloads)),
             ('Typical download', f"{median(r['result_count'] or 0 for r in downloads):g} treatments" if downloads else '–'),
         ],
-        'timeline': _timeline(rows),
+        'timeline': _timeline(rows, since),
         'steps': [{'label': label, 'n': len(s), 'pct': round(100 * len(s) / len(everyone)),
                    'width': round(100 * len(s) / len(everyone), 1)} for label, s in (
             ('Searched the map', {r['session_key'] for r, _ in searches}),
