@@ -863,9 +863,12 @@
                 showProgress: true,
                 steps: [
                     { element: '.data-cart', popover: { title: 'Data Cart', description: 'Use this page to curate a dataset from N<sub>2</sub>O experiments across the globe. Data can be added by experimental treatment, full experiment, or everything shown on the map below. All datasets you add will be available here in your Data Cart for review and download.' } },
-                    { element: '.filter-row', popover: { title: 'Filter', description: 'Use these filters to find datasets that match your criteria. The map updates when you close a filter.' } },
+                    { element: '.filter-row', popover: { title: 'Filter', description: 'Use these filters to find datasets that match your criteria. Pick as many options as you like, then click anywhere outside the filter to close it and update the map.' } },
+                    // Only some filters have the switch, so skip this step when none of them is on the page.
+                    ...(document.querySelector('.scope-toggle') ? [{ element: '.scope-toggle', popover: { title: 'Matching Treatments or Full Studies', description: 'Choose whether this filter shows only the treatments that match, or every treatment from each study with a match, such as its unfertilized control.' } }] : []),
+                    { element: '.years-filter', popover: { title: 'Experiment Duration', description: 'Drag either end to show only treatments measured for that many years.' } },
                     { element: '#add-all-cart-btn', popover: { title: 'Bulk Add', description: 'Add all currently filtered points on the map directly to your data cart.' } },
-                    { element: '#container', popover: { title: 'Interactive Map', description: 'Click any point on the map to see its specific details about the publication, site, and treatments in the sidebar.' } }
+                    { element: '#container', popover: { title: 'Interactive Map', description: 'Click any point on the map to see its specific details about the publication, site, and treatments beside or below the map.' } }
                 ]
             });
             
