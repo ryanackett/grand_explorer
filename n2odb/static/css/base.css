@@ -509,13 +509,16 @@ input[type="reset"]:focus-visible, input[type="button"]:focus-visible {
     margin: 0 auto;
 }
 
+/* Side gutters as padding, not a narrower row, so a row's background still reaches the edges. */
 @media screen and (max-width: 800px) {
-    .row { width: 90%; }
+    .row {
+        padding-left: 5%;
+        padding-right: 5%;
+    }
 }
 
 @media screen and (max-width: 600px) {
     .row {
-        width: 100%;
         padding-left: 6vw;
         padding-right: 6vw;
     }

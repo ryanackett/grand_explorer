@@ -460,8 +460,13 @@
             return cookieValue;
         }
 
-        // 2. The New Filter Function
+        // 2. Filtering: runs when a filter box closes, a tag is removed, or a switch/slider changes.
+        var filterXhr = null;       // the request in flight, if any
+        var sentFilters = '[]';     // last filters sent; the map starts unfiltered
+
+        // Redraws the map if the filters changed since the last request. Returns the pending request, if any.
         function submitFilter() {
+            if (!window.mapChart) return;   // map still loading: it calls this once it is ready
             var filterData = {
                 instruments: $('#ins').val() || [], 
                 management:  $('#mgmt').val() || [],
@@ -476,15 +481,20 @@
                 // Full range means no year filter (keeps treatments without any flux years).
                 years:       (+$('#years-min').val() > 0 || +$('#years-max').val() < +$('#years-max').attr('max'))
                                  ? [+$('#years-min').val(), +$('#years-max').val()] : [],
+                // A switch only matters once its own filter has a selection.
                 studies:     $('.scope-switch input:checked').map(function() {
                                  return this.id.replace(/-scope$/, '');
-                             }).get(),
+                             }).get().filter(key => $('#' + key).val().length),
             };
 
-            console.log("Sending Filter Data:", filterData);
+            var key = JSON.stringify(Object.entries(filterData).filter(([, v]) => v.length));
+            if (key === sentFilters) return filterXhr;
+            sentFilters = key;
+            if (filterXhr) filterXhr.abort();   // a slow, outdated answer must not overwrite this one
+            window.mapChart.showLoading('Updating map…');
             const csrftoken = getCookie('csrftoken');
 
-            $.ajax({
+            filterXhr = $.ajax({
                 type: "POST",
                 url: '/get-data/', 
                 headers: {
@@ -493,8 +503,6 @@
                 },
                 data: JSON.stringify(filterData), 
                 success: function(response) {
-                    console.log("Response received");
-
                     // 1. UPDATE CARDS (Keep your existing logic)
                     // If you have a separate function to update the list below the map, call it here.
                     // var flatTreatments = [];
@@ -551,28 +559,44 @@
                             // Fallback
                             window.mapChart.series[window.mapChart.series.length - 1].setData(mapPoints, true);
                         }
+                        if (mapPoints.length) window.mapChart.hideLoading();
+                        else window.mapChart.showLoading('No experiments match these filters');
                     }
                 },
                 error: function(xhr, errmsg, err) {
-                    console.log("Error:", errmsg);
+                    if (errmsg === 'abort') return;     // replaced by a newer request
+                    sentFilters = null;                 // so the same filters can be retried
+                    window.mapChart.hideLoading();
+                    showToast('Could not update the map. Please try again.', 'warning');
+                },
+                complete: function(xhr) {
+                    if (filterXhr === xhr) filterXhr = null;
                 }
             });
+            return filterXhr;
         }
 
         // 3. Initialize Choices.js and Bind the Button
         $(document).ready(function() {
+            // Keep "(any of these)" on one line when a label wraps: non-breaking spaces inside the brackets
+            $('.filter-caption').text((_, t) => t.replace(/ (?=[^(]*\))/g, '\u00a0'));
+
             // 1. Find ALL selects with our new class, regardless of ID
             $('.dynamic-filter').each(function() {
                 // Check ID to set specific limits (optional)
                 var limit = ['fert', 'crop', 'country', 'cont'].includes(this.id) ? 15 : 5;
 
-                new Choices(this, {
+                var choices = new Choices(this, {
                     removeItemButton: true,
                     maxItemCount: limit,
                     itemSelectText: '',
                     shouldSort: false
                 });
+                // Apply once per visit to a filter box, when it closes. Removing a tag from a closed box applies at once.
+                this.addEventListener('hideDropdown', submitFilter);
+                this.addEventListener('change', () => { if (!choices.dropdown.isActive) submitFilter(); });
             });
+            $('.scope-switch input').on('change', submitFilter);
 
             // Experiment Duration slider: keep min <= max, shade the selected span, show the range.
             (function() {
@@ -593,15 +617,10 @@
                     out.textContent = lo.value === hi.value ? lo.value : lo.value + '\u2013' + hi.value;
                 }
                 lo.addEventListener('input', sync); hi.addEventListener('input', sync); sync();
-                // A map-toolbar control, so it applies on release rather than waiting for Filter.
+                // A map-toolbar control, so it applies on release.
                 lo.addEventListener('change', submitFilter); hi.addEventListener('change', submitFilter);
             })();
 
-            // 2. Button Click
-            $('#submit').on('click', function(e) {
-                e.preventDefault();
-                submitFilter();
-            });
         });
     </script>
 
@@ -830,6 +849,7 @@
                 dataLabels: { enabled: false }
             }]
         });
+        submitFilter();     // anything picked while the map was loading
         });
     </script>
 
@@ -843,7 +863,7 @@
                 showProgress: true,
                 steps: [
                     { element: '.data-cart', popover: { title: 'Data Cart', description: 'Use this page to curate a dataset from N<sub>2</sub>O experiments across the globe. Data can be added by experimental treatment, full experiment, or everything shown on the map below. All datasets you add will be available here in your Data Cart for review and download.' } },
-                    { element: '.filter-row', popover: { title: 'Filter', description: 'Use these filters to find datasets that match your criteria.' } },
+                    { element: '.filter-row', popover: { title: 'Filter', description: 'Use these filters to find datasets that match your criteria. The map updates when you close a filter.' } },
                     { element: '#add-all-cart-btn', popover: { title: 'Bulk Add', description: 'Add all currently filtered points on the map directly to your data cart.' } },
                     { element: '#container', popover: { title: 'Interactive Map', description: 'Click any point on the map to see its specific details about the publication, site, and treatments in the sidebar.' } }
                 ]
@@ -913,9 +933,17 @@
             .map-action-bar .years-label { margin: 0; white-space: nowrap; }
             .map-action-bar .dual-range { flex: 1; }
         }
+        @media (max-width: 1199.98px) {
+            /* Compact, so Tutorial + Add Full Map share one line. */
+            .map-action-bar .btn { height: auto; margin: 0; padding: 0.8rem; font-size: clamp(9.5px, 3.1vw, 13px); line-height: 1.4;
+                letter-spacing: 0; white-space: nowrap; }
+        }
         @media (max-width: 575.98px) {
             /* Phones: label above a full-width track, so the handles have room to move. */
             .map-action-bar .years-filter { display: block; text-align: center; }
+            /* the cart button takes the spare width beside Tutorial */
+            .map-action-bar > :last-child { flex: 1 1 0; }
+            .map-action-bar > :last-child .btn { width: 100%; }
             .map-action-bar .years-label { margin-bottom: 4px; }
         }
         .years-label { font-size: 14px; color: #333; margin-bottom: 4px; }
@@ -933,7 +961,7 @@
             background: #82968c; border: 2px solid #fff; box-shadow: 0 0 0 1px #82968c; cursor: pointer; }
         .dual-range input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid #3B523D; outline-offset: 2px; }
         .multiselecter{max-width:100%}
-        .choices__input{width:90% !important; text-align:center; margin-left:auto; margin-right:auto; min-width:0 !important}
+        .choices__input{width:100% !important; text-align:center; margin-left:auto; margin-right:auto; min-width:0 !important}
         .choices__item{background-color:#82968c !important; border:#6c757d !important; max-height:4vh !important}
         .choices__button{border-left: 1px solid #6c757d !important;max-height:3vh !important; padding-left:0px !important}
     </style>
@@ -1035,6 +1063,44 @@
         .choices__input::placeholder {
             color: #6c757d;
             opacity: 0.8;
+        }
+
+        /* Phones and tablets: 2-3 filters per row. A native placeholder
+           can't wrap, so a wrapping label is laid over it, inside the box. */
+        .filter-caption { display: none; }
+        @media (max-width: 1279.98px) {
+            .filter-row { padding-left: 3vw; padding-right: 3vw; }
+            .filter-row > .multiselecter { width: 100%; } /* col-md-11 sits off-centre */
+            .multiselecter > .col-md-3 { width: 33.33%; padding: 0 5px; }
+            .multiselecter > .w-100 { display: none; }
+            .multiselecter > :has(.scope-toggle) { order: -1; } /* filters with a toggle go first, side by side */
+            .filter-box { position: relative; }
+            .filter-caption { /* sits on the input line, below any selected pills */
+                display: flex; align-items: center; justify-content: center; z-index: 1; pointer-events: none;
+                position: absolute; left: 6px; right: 20px; bottom: 5px; height: 34px;
+                font-size: 1.3rem; line-height: 1.25; color: #6c757d; text-wrap: balance;
+            }
+            .filter-box:has(input.choices__input:not(:placeholder-shown)) .filter-caption { display: none; } /* typing */
+            .multiselecter .choices::after {
+                content: ""; position: absolute; right: 9px; bottom: 19px; pointer-events: none;
+                border: 5px solid transparent; border-top-color: #6c757d; border-bottom: 0;
+            }
+            .multiselecter .choices__input { height: 34px; padding: 4px 20px; border-bottom: 0; }
+            .multiselecter .choices__input::placeholder { color: transparent; }
+            .choices__list--multiple .choices__item { max-height: none !important; word-break: normal; font-size: 13px; line-height: 1.25; padding: 4px 6px; margin-right: 0; }
+            .choices__list--multiple .choices__item .choices__button { flex: none; margin: 0 0 0 6px; padding-right: 10px; }
+            .choices__list--dropdown .choices__item { padding: 10px 8px; line-height: 1.3; word-break: normal; }
+            .scope-toggle { line-height: 1.2; }
+            .scope-switch { flex: none; }
+        }
+        @media (max-width: 767.98px) {
+            .scope-toggle { gap: 3px; }
+            .multiselecter > .col-md-3 { width: 50%; }
+        }
+        @media (max-width: 359.98px) {
+            .filter-caption { font-size: 1.1rem; }
+            .scope-toggle { font-size: 1rem; }
+            .map-action-bar .btn { padding: 0.8rem 0.4rem; }
         }
     </style>
 
@@ -1283,7 +1349,8 @@
 
         window.addEventListener("load", function () {
             var btn = document.getElementById('add-all-cart-btn');
-            if (btn) btn.addEventListener('click', addFullMapToCart);
+            // This click may also be what closes a filter box, so wait for the map to catch up first.
+            if (btn) btn.addEventListener('click', () => $.when(submitFilter()).then(addFullMapToCart));
         });
     </script>
 
@@ -1538,11 +1605,14 @@
         <div class="d-flex justify-content-center flex-wrap mt-100 multiselecter col-md-11">
             {% for key in keys %}
                 <div class="col-md-3 mb-3">
+                    <div class="filter-box">
+                    <div class="filter-caption" aria-hidden="true">{{ labels_dict|get_dictionary_items:key }}</div>
                     <select id="{{key}}" class="dynamic-filter" data-placeholder="Select {{ labels_dict|get_dictionary_items:key }}" multiple>
                         {% for item in dropdown_dict|get_dictionary_items:key %}
                         <option value="{{item}}">{{item}}</option>
                         {% endfor %}
                     </select>
+                    </div>
                     {% if key in study_scoped %}
                     <div class="scope-toggle">
                         <span class="scope-label" tabindex="0" data-tip="Show only the treatments that match this filter.">Matching treatments</span>
@@ -1557,9 +1627,6 @@
                 {% endif %}
             {% endfor %}
 
-            <div class="col-md-1">
-                <button id="submit" type="button" class="btn btn-outline-primary btn-lg ms-2">Filter</button>
-            </div>
         </div>
         
 
